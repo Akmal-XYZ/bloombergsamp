@@ -1,4 +1,5 @@
 const DATA_URL = "/api/data.csv";
+const LEADERBOARD_URL = "/api/leaderboard";
 const PAGE_SIZE = 10;
 const ISSG_ID = "__issg__";
 const WIB_TIMEZONE = "Asia/Jakarta";
@@ -64,6 +65,8 @@ const state = {
   compareServerBId: null,
   lastSource: null,
   lastProjectCsvText: null,
+  remoteLeaderboard: null,
+  autoRefreshTick: 0,
   chart: null,
 };
 
@@ -2266,10 +2269,43 @@ function applySearch() {
   renderTable();
 }
 
+function hydrateRemoteLeaderboard(payload) {
+  const months = Array.isArray(payload && payload.months) ? payload.months.slice() : [];
+  const rawByMonth = payload && payload.byMonth && typeof payload.byMonth === "object" ? payload.byMonth : {};
+  const leaderboardByMonth = new Map();
+
+  months.forEach((monthKey) => {
+    const list = Array.isArray(rawByMonth[monthKey]) ? rawByMonth[monthKey] : [];
+    leaderboardByMonth.set(
+      monthKey,
+      list.map((item) => ({
+        id: String(item.id || `${item.ip}:${item.port}`),
+        ip: item.ip || "",
+        port: Number(item.port) || 0,
+        hostname: item.hostname || "",
+        gamemode: item.gamemode || "",
+        mapname: item.mapname || "",
+        worldtime: item.worldtime || "",
+        weather: item.weather == null ? "" : String(item.weather),
+        peakPlayers: Number(item.peakPlayers) || 0,
+        monthlyCapacity: Number(item.monthlyCapacity) || 0,
+        avgPlayers: Number(item.avgPlayers) || 0,
+        sampleCount: Number(item.sampleCount) || 0,
+        lastSeenTimestamp: Number(item.lastSeenTimestamp) || 0,
+        entries: [],
+      }))
+    );
+  });
+
+  return { months, leaderboardByMonth };
+}
+
 function renderAll() {
   state.snapshots = buildSnapshotState(state.rows);
   state.servers = buildServerState(state.rows);
-  const monthlyLeaderboardState = buildMonthlyLeaderboardState(state.rows);
+  const monthlyLeaderboardState = state.remoteLeaderboard
+    ? hydrateRemoteLeaderboard(state.remoteLeaderboard)
+    : buildMonthlyLeaderboardState(state.rows);
   state.availableLeaderboardMonths = monthlyLeaderboardState.months;
   state.monthlyLeaderboardByMonth = monthlyLeaderboardState.leaderboardByMonth;
   updateLeaderboardMonthOptions();
@@ -2286,10 +2322,36 @@ function renderAll() {
   updateDeltaHeader();
 }
 
-async function loadFromProjectCsv() {
-  const response = await fetch(`${DATA_URL}?range=${encodeURIComponent(state.selectedRange)}`, {
-    cache: "no-store",
-  });
+async function fetchWithTimeout(url, options = {}, timeoutMs = 20_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLeaderboardPayload() {
+  try {
+    const response = await fetchWithTimeout(LEADERBOARD_URL, { cache: "no-store" }, 20_000);
+    if (!response.ok) return null;
+    const payload = await response.json();
+    if (!payload || payload.success === false || !Array.isArray(payload.months) || !payload.months.length) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function loadFromProjectCsv(options = {}) {
+  const { silent = false, withLeaderboard = true } = options;
+  const [response, leaderboardPayload] = await Promise.all([
+    fetchWithTimeout(`${DATA_URL}?range=${encodeURIComponent(state.selectedRange)}`, { cache: "no-store" }, 25_000),
+    withLeaderboard ? fetchLeaderboardPayload() : Promise.resolve(null),
+  ]);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -2298,10 +2360,15 @@ async function loadFromProjectCsv() {
   state.lastProjectCsvText = csvText;
   state.rows = parseCsv(csvText);
   state.lastSource = "server API";
+  if (leaderboardPayload) {
+    state.remoteLeaderboard = leaderboardPayload;
+  }
   if (elements.dataSource) {
     elements.dataSource.textContent = `API (${state.selectedRange})`;
   }
-  setStatus("Data loaded successfully. Data berhasil dimuat.", "up");
+  if (!silent) {
+    setStatus("Data loaded successfully. Data berhasil dimuat.", "up");
+  }
   renderAll();
 }
 
@@ -2313,24 +2380,60 @@ async function autoRefreshProjectCsv() {
     return;
   }
 
+  state.autoRefreshTick += 1;
+
+  // Setiap 10 menit muat ulang penuh: data kembali ke resolusi optimal
+  // (downsample server) dan leaderboard bulanan ikut disegarkan.
+  if (state.autoRefreshTick % 10 === 0) {
+    try {
+      await loadFromProjectCsv({ silent: true, withLeaderboard: true });
+    } catch {
+      // silent
+    }
+    return;
+  }
+
+  if (!state.rows.length) {
+    try {
+      await loadFromProjectCsv({ silent: true, withLeaderboard: false });
+    } catch {
+      // silent
+    }
+    return;
+  }
+
+  const lastTs = state.rows.reduce((max, row) => Math.max(max, row.timestamp), 0);
+  if (!Number.isFinite(lastTs) || lastTs <= 0) {
+    return;
+  }
+
   try {
-    const response = await fetch(`${DATA_URL}?range=${encodeURIComponent(state.selectedRange)}`, {
-      cache: "no-store",
-    });
+    const response = await fetchWithTimeout(
+      `${DATA_URL}?range=${encodeURIComponent(state.selectedRange)}&since=${lastTs}`,
+      { cache: "no-store" },
+      20_000
+    );
     if (!response.ok) {
       return;
     }
+
     const csvText = await response.text();
-    if (state.lastProjectCsvText === csvText) {
+    const incoming = parseCsv(csvText);
+    const fresh = incoming.filter((row) => row.timestamp > lastTs);
+    if (!fresh.length) {
       return;
     }
 
-    state.lastProjectCsvText = csvText;
-    state.rows = parseCsv(csvText);
+    const merged = state.rows.filter((row) => row.timestamp <= lastTs).concat(fresh);
+    const latestTs = merged.reduce((max, row) => Math.max(max, row.timestamp), 0);
+    const rangeSeconds = getRangeSeconds(state.selectedRange);
+    const trimmed = rangeSeconds
+      ? merged.filter((row) => row.timestamp >= latestTs - rangeSeconds)
+      : merged;
+    trimmed.sort((left, right) => left.timestamp - right.timestamp);
+
+    state.rows = trimmed;
     state.lastSource = "server API";
-    if (elements.dataSource) {
-      elements.dataSource.textContent = `API (${state.selectedRange})`;
-    }
     renderAll();
   } catch {
     // Silent: auto-refresh should never block the UI.
@@ -2345,6 +2448,7 @@ function loadFromFile(file) {
       state.rows = parseCsv(String(reader.result || ""));
       state.lastSource = "manual file";
       state.lastProjectCsvText = null;
+      state.remoteLeaderboard = null;
       if (elements.dataSource) {
         elements.dataSource.textContent = file.name;
       }

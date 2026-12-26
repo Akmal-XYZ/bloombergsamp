@@ -1,178 +1,40 @@
-# SA-MP Local-First Analytics Dashboard
+﻿# SA-MP Server Monitor (Bloomberg-style)
 
-This project collects SA-MP server data from `https://sa-mp.co.id/api/server.php`, stores historical snapshots in CSV, and shows a Bloomberg-style analytics dashboard in the browser.
+Dashboard analytics untuk memantau server SA-MP dari `https://sa-mp.co.id/api/server.php`.
 
-## Publish Mode (Vercel + Firebase RTDB)
+## Arsitektur data (v2, hemat & tahan lama)
 
-This repo can be deployed to Vercel with serverless endpoints:
+- **Collector**: `api/_collector.js` mengambil data upstream, mendeteksi server baru berdasarkan `ip:port`, memberi index permanen di `servers/<ip_port>:<port>`, lalu menulis snapshot ringkas.
+- **Penyimpanan Firebase RTDB**:
+  - `snapshots/<unix_ts>`: snapshot mentah per menit, disimpan 25 jam.
+  - `agg5/<bucket>`: agregat 5 menit (sum/avg/peak/online samples), disimpan 3 hari.
+  - `agg60/<bucket>`: agregat 1 jam, disimpan 100 hari (sumber leaderboard bulanan).
+  - `servers/<key>`: katalog metadata server + index numerik.
+  - `latest`: snapshot terakhir untuk delta/self-heal.
+  - `locks/collect`: lock global supaya GitHub Actions, Vercel self-heal, dan cron tidak saling menimpa.
+- **Retensi**: pembersihan otomatis dijalankan collector (maks. 5 menit sekali).
+- **API**:
+  - `GET /api/data.csv?range=10m|1h|6h|12h|24h|7d|30d` — CSV kompatibel dashboard; range besar di-downsample otomatis (maks. ±9.000 baris).
+  - `GET /api/data.csv?range=24h&since=<ts>` — mode delta untuk auto-refresh tanpa memuat ulang semua data.
+  - `GET /api/leaderboard` — leaderboard bulanan dari `agg60`.
+  - `GET/POST /api/cron/collect` — trigger collector (butuh `Authorization: Bearer <CRON_SECRET>` atau `x-cron-secret`).
+- **Self-heal**: saat `/api/data.csv` atau `/api/leaderboard` diakses dan data lebih dari 75 detik, collector otomatis jalan (dengan lock + tunggu hasil).
 
-- `GET /api/data.csv?range=24h` serves CSV for the dashboard (range options: `10m`, `1h`, `6h`, `12h`, `24h`, `7d`, `30d`).
+## Scheduler
 
-Firebase RTDB rules can stay locked (`.read=false`, `.write=false`) because the serverless functions use Firebase Admin credentials.
+1. **GitHub Actions** `.github/workflows/collect.yml`: jalan tiap jam, loop 60 sampel per menit dengan grid tetap; heartbeat commit harian menjaga scheduled workflow tetap aktif.
+2. **Vercel Cron** harian (`0 0 * * *`) sebagai fallback darurat.
+3. **Self-heal di API** saat ada pengunjung dashboard.
 
-### Recommended: GitHub Actions collector (every 10 minutes)
+Semua jalur memakai lock yang sama sehingga aman dari race condition.
 
-This repo uses a scheduled GitHub Actions workflow to collect snapshots every 10 minutes and write them to RTDB:
-
-- Workflow: `.github/workflows/collect.yml`
-- Script: `tools/collect_to_rtdb.js`
-- Retention: keeps the latest 30 days of snapshots (older snapshots are deleted)
-
-### Required Vercel Environment Variables
-
-- `FIREBASE_DATABASE_URL` = `https://seadata-29809-default-rtdb.firebaseio.com`
-- `FIREBASE_SERVICE_ACCOUNT_B64` = Base64 of the Firebase service account JSON file
-- `CRON_SECRET` = random secret used by Vercel Cron Jobs (Authorization header)
-
-Important: Never commit the Firebase service account JSON to GitHub.
-
-### Required GitHub Actions Secrets
-
-Set these repository secrets so the scheduled collector can write to Firebase:
+## Environment Variables (Vercel & GitHub Actions Secrets)
 
 - `FIREBASE_DATABASE_URL`
 - `FIREBASE_SERVICE_ACCOUNT_B64`
+- `CRON_SECRET` (Vercel)
 
-## Project Structure
+## Tools
 
-```text
-C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-├── tools\
-│   └── collector.py
-├── data\
-│   └── servers.csv
-├── web\
-│   ├── app.js
-│   ├── index.html
-│   ├── style.css
-│   └── vendor\
-│       └── chart.umd.min.js
-└── README.md
-```
-
-## Requirements
-
-- Windows 11
-- Python 3.10+ installed and available as `python`
-- Internet access when collecting fresh data
-
-The dashboard itself is local-first and can be viewed offline after `data\servers.csv` exists. For fully offline chart rendering, this project also keeps a local fallback copy of Chart.js in `web\vendor\chart.umd.min.js`.
-
-## Install
-
-Open Command Prompt and run:
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-```
-
-The collector uses only the Python standard library (no pip dependencies required).
-
-## Run The Collector
-
-### Single run
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python tools\\collector.py
-```
-
-### Loop mode every 60 seconds
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python tools\\collector.py --loop --interval 60
-```
-
-### Loop mode every 10 minutes
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python tools\\collector.py --loop --interval 600
-```
-
-### Default profiles
-
-Development defaults to 60 seconds:
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python tools\\collector.py --loop --profile dev
-```
-
-Production defaults to 600 seconds:
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python tools\\collector.py --loop --profile prod
-```
-
-### Collector behavior
-
-- Minimum allowed interval is 10 seconds. Lower values are automatically changed to 10 seconds.
-- Development mode is automatically treated as active when the effective interval is `<= 120` seconds.
-- Each run prints a status line such as:
-
-```text
-[2026-04-21 12:30:00] Fetched 82 servers | Saved successfully
-```
-
-- On failure, the collector prints a readable error without crashing the loop:
-
-```text
-[ERROR] Failed to fetch API (403 Forbidden)
-```
-
-## Open The Dashboard
-
-### Recommended: local web server
-
-This avoids browser restrictions when JavaScript loads the CSV file.
-
-```cmd
-cd C:\Users\ADMIN\OneDrive\Pictures\bloombergsamp
-python -m http.server 8000
-```
-
-Then open:
-
-```text
-http://localhost:8000/web/
-```
-
-### Direct file open
-
-You can also open:
-
-```text
-web\index.html
-```
-
-If your browser blocks auto-loading local files, click the `Load CSV` button and choose `data\servers.csv`.
-
-## Dashboard Features
-
-- Market overview cards for total players, active servers, and tracked servers
-- Top servers table ranked by current players
-- Delta indicators for player and server movement
-- Owner insight panel for momentum, peak time, volatility, capacity, spike/drop alert, and health score
-- Search box for filtering by `ip:port`
-- Pagination with 10 rows per page
-- Historical line chart per selected server
-- Manual refresh button
-
-## New Features (Phase 1 Upgrade)
-
-- `ISSG (Indeks Statistik Server Gabungan)` is a global utilization-style index calculated in the frontend as `SUM(onlinePlayers / maxplayers)` for each snapshot.
-- The dashboard now shows the current ISSG, its delta versus the previous snapshot, percentage change, and a dedicated ISSG trend chart.
-- The collector now captures additional metadata when available: `hostname`, `gamemode`, and `mapname`.
-- The server table and selector prefer human-friendly hostnames and fall back to `ip:port` when metadata is missing.
-- The server chart area now includes extra server detail for gamemode and map name.
-- The UI uses a mixed Indonesian + English label style to keep the dashboard more accessible for local usage.
-
-## Notes
-
-- The collector uses a small lock file (`data\servers.csv.lock`) to reduce append conflicts in OneDrive.
-- `data\servers.csv` grows over time because the collector appends historical snapshots instead of overwriting.
-- Existing CSV files remain compatible. Older rows keep the original format, while new rows can include the extra metadata columns.
-- If you want new data quickly while testing the UI, use `python tools\\collector.py --loop --interval 60`.
+- `node tools/collect_to_rtdb.js --iterations 60` — collector loop lokal/GitHub Actions.
+- `node tools/reset_rtdb.js --yes` — kosongkan seluruh data RTDB (hati-hati; backup dulu).

@@ -1,43 +1,25 @@
 const { getDatabase } = require("./_firebase");
 const { rateLimit } = require("./_rateLimit");
-const { collectOnce } = require("./_collector");
+const {
+  CSV_HEADER,
+  RANGE_CONFIG,
+  asArrayRows,
+  normalizeServerCatalog,
+  ensureFreshData,
+  toCsvRow,
+  decodeRawRow,
+  decodeAggregateRow,
+  selectBucketKeys,
+} = require("./_store");
 
-const RANGE_SECONDS = {
-  "10m": 10 * 60,
-  "1h": 60 * 60,
-  "6h": 6 * 60 * 60,
-  "12h": 12 * 60 * 60,
-  "24h": 24 * 60 * 60,
-  "7d": 7 * 24 * 60 * 60,
-  "30d": 30 * 24 * 60 * 60,
-};
+const DELTA_MAX_SNAPSHOTS = 1500;
 
-const CSV_HEADER =
-  "timestamp,ip,port,hostname,gamemode,mapname,onlinePlayers,maxplayers,worldtime,weather,online\n";
-
-function escapeCsv(value) {
-  const text = String(value ?? "");
-  if (text.includes('"') || text.includes(",") || text.includes("\n") || text.includes("\r")) {
-    return `"${text.replaceAll('"', '""')}"`;
-  }
-  return text;
-}
-
-function toCsvRow(record) {
-  const row = [
-    record.timestamp,
-    record.ip,
-    record.port,
-    record.hostname || "",
-    record.gamemode || "",
-    record.mapname || "",
-    record.onlinePlayers,
-    record.maxplayers,
-    record.worldtime || "",
-    record.weather ?? "",
-    record.online ?? 1,
-  ];
-  return `${row.map(escapeCsv).join(",")}\n`;
+function sortedNumericKeys(value) {
+  if (!value || typeof value !== "object") return [];
+  return Object.keys(value)
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((left, right) => left - right);
 }
 
 module.exports = async (req, res) => {
@@ -46,7 +28,7 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const limit = rateLimit(req, { windowMs: 60_000, maxRequests: 120 });
+  const limit = rateLimit(req, { windowMs: 60_000, maxRequests: 240 });
   res.setHeader("X-RateLimit-Remaining", String(limit.remaining));
   if (!limit.ok) {
     res.setHeader("Retry-After", String(limit.retryAfterSeconds));
@@ -55,75 +37,114 @@ module.exports = async (req, res) => {
   }
 
   const range = String(req.query.range || "24h");
-  const seconds = RANGE_SECONDS[range];
-  if (!seconds) {
+  const rangeConfig = RANGE_CONFIG[range];
+  if (!rangeConfig) {
     res.status(400).send("Invalid range");
     return;
   }
 
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  const cutoffSeconds = nowSeconds - seconds;
+  const sinceRaw = req.query.since;
+  const since = sinceRaw == null || sinceRaw === "" ? null : Number(sinceRaw);
 
   try {
     const db = getDatabase();
-
-    // Self-healing collector: if data is stale, attempt to collect at most once per 10 minutes globally.
-    // This avoids relying solely on external schedulers while still protecting the upstream API.
-    const latestSnap = await db.ref("latest/timestamp").once("value");
-    const latestTimestamp = Number(latestSnap.val() || 0);
-    const isStale = !latestTimestamp || nowSeconds - latestTimestamp >= 600;
-
-    if (isStale) {
-      const lockRef = db.ref("locks/collect");
-      const lockResult = await lockRef.transaction((current) => {
-        const currentTs = Number(current || 0);
-        if (currentTs && nowSeconds - currentTs < 90) {
-          return;
-        }
-        return nowSeconds;
-      });
-
-      if (lockResult.committed) {
-        try {
-          const latestAfter = await db.ref("latest/timestamp").once("value");
-          const latestAfterTs = Number(latestAfter.val() || 0);
-          if (!latestAfterTs || nowSeconds - latestAfterTs >= 600) {
-            await collectOnce(db, { timeoutMs: 35_000 });
-          }
-        } catch (error) {
-          console.error("Auto-collect failed", { message: error?.message, stack: error?.stack });
-        } finally {
-          await lockRef.set(null);
-        }
-      }
-    }
-
-    const snapshotsRef = db
-      .ref("snapshots")
-      .orderByKey()
-      .startAt(String(cutoffSeconds))
-      .endAt(String(nowSeconds));
-
-    const snapshot = await snapshotsRef.once("value");
-    const snapshots = snapshot.val() || {};
+    const { latest } = await ensureFreshData(db);
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Robots-Tag", "noindex");
 
+    if (!latest || !Array.isArray(latest.rows) || !Number.isFinite(Number(latest.timestamp))) {
+      res.status(200).send(CSV_HEADER);
+      return;
+    }
+
+    const latestTs = Number(latest.timestamp);
+    const catalogSnap = await db.ref("servers").once("value");
+    const catalog = normalizeServerCatalog(catalogSnap.val() || {});
     let body = CSV_HEADER;
-    const snapshotKeys = Object.keys(snapshots).sort();
-    for (const timestampKey of snapshotKeys) {
-      const servers = snapshots[timestampKey] || {};
-      for (const serverKey of Object.keys(servers)) {
-        const record = servers[serverKey];
-        if (!record) continue;
-        body += toCsvRow(record);
+
+    // Mode delta: cuma kirim snapshot mentah yang lebih baru dari `since`.
+    if (Number.isFinite(since) && since > 0) {
+      if (since >= latestTs) {
+        res.status(200).send(body);
+        return;
+      }
+
+      const snap = await db
+        .ref("snapshots")
+        .orderByKey()
+        .startAt(String(Math.floor(since) + 1))
+        .endAt(String(latestTs))
+        .limitToLast(DELTA_MAX_SNAPSHOTS)
+        .once("value");
+      const value = snap.val() || {};
+      const keys = sortedNumericKeys(value);
+
+      for (const key of keys) {
+        const rows = asArrayRows(value[String(key)]);
+        for (const row of rows) {
+          const record = decodeRawRow(key, row, catalog.byIdx);
+          if (record) body += toCsvRow(record);
+        }
+      }
+
+      res.status(200).send(body);
+      return;
+    }
+
+    // Mode range penuh: sekarang selalu dibatasi jumlah titiknya supaya
+    // browser tidak pernah menerima ratusan ribu baris.
+    const cutoff = latestTs - rangeConfig.seconds;
+
+    if (rangeConfig.source === "raw") {
+      const snap = await db
+        .ref("snapshots")
+        .orderByKey()
+        .startAt(String(Math.floor(cutoff)))
+        .endAt(String(latestTs))
+        .once("value");
+      const value = snap.val() || {};
+      const keys = sortedNumericKeys(value);
+
+      for (const key of keys) {
+        const rows = asArrayRows(value[String(key)]);
+        for (const row of rows) {
+          const record = decodeRawRow(key, row, catalog.byIdx);
+          if (record) body += toCsvRow(record);
+        }
+      }
+    } else {
+      const source = rangeConfig.source; // agg5 / agg60
+      const bucketSeconds = source === "agg5" ? 5 * 60 : 60 * 60;
+      const startBucket = Math.floor(cutoff / bucketSeconds) * bucketSeconds;
+      const latestBucket = Math.floor(latestTs / bucketSeconds) * bucketSeconds;
+
+      const snap = await db
+        .ref(source)
+        .orderByKey()
+        .startAt(String(startBucket))
+        .endAt(String(latestBucket))
+        .once("value");
+      const value = snap.val() || {};
+      const allKeys = sortedNumericKeys(value);
+      const selectedKeys = new Set(selectBucketKeys(allKeys, rangeConfig));
+
+      for (const key of allKeys) {
+        if (!selectedKeys.has(key)) continue;
+        // Bucket terakhir pakai timestamp terbaru supaya jam data di UI akurat.
+        const rowTimestamp = key === latestBucket ? latestTs : key;
+        const rows = asArrayRows(value[String(key)]);
+        for (const row of rows) {
+          const record = decodeAggregateRow(rowTimestamp, row, catalog.byIdx);
+          if (record) body += toCsvRow(record);
+        }
       }
     }
 
     res.status(200).send(body);
   } catch (error) {
+    console.error("Data CSV failed", { message: error?.message, stack: error?.stack });
     res.status(500).send("Failed to read data");
   }
 };

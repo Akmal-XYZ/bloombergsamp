@@ -5,6 +5,9 @@ on:
     - cron: "0 * * * *"
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 concurrency:
   group: samp-collector-schedule
   cancel-in-progress: false
@@ -12,22 +15,31 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - run: npm ci
-      - name: Collect every 1 minute (60x)
+      - name: Keep scheduled workflow alive (daily heartbeat commit)
+        continue-on-error: true
         run: |
-          for i in $(seq 1 60); do
-            echo "Collect attempt $i/60"
-            node tools/collect_to_rtdb.js
-            if [ "$i" != "60" ]; then
-              sleep 60
-            fi
-          done
+          today=$(date -u +%F)
+          current=$(cat .github/collector-heartbeat.txt 2>/dev/null || true)
+          if [ "$current" != "$today" ]; then
+            echo "$today" > .github/collector-heartbeat.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/collector-heartbeat.txt
+            git commit -m "chore: collector heartbeat $today [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi
+      - name: Collect every 1 minute (60x)
+        run: node tools/collect_to_rtdb.js --iterations 60
         env:
           FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
           FIREBASE_SERVICE_ACCOUNT_B64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_B64 }}

@@ -1,155 +1,80 @@
-const https = require("node:https");
 const admin = require("firebase-admin");
+const { getDatabase } = require("../api/_firebase");
+const { collectOnce } = require("../api/_collector");
 
-const API_URL = "https://sa-mp.co.id/api/server.php";
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
-  "AppleWebKit/537.36 (KHTML, like Gecko) " +
-  "Chrome/123.0.0.0 Safari/537.36";
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-function requiredEnv(name) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing environment variable: ${name}`);
+function parseIterations(argv) {
+  const inline = argv.find((arg) => arg.startsWith("--iterations="));
+  if (inline) {
+    const value = Number(inline.split("=")[1]);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 1;
   }
-  return value;
-}
-
-function getServiceAccount() {
-  const b64 = requiredEnv("FIREBASE_SERVICE_ACCOUNT_B64");
-  const jsonText = Buffer.from(b64, "base64").toString("utf8").trim();
-  return JSON.parse(jsonText);
-}
-
-function getDatabase() {
-  if (!admin.apps.length) {
-    admin.initializeApp({
-      credential: admin.credential.cert(getServiceAccount()),
-      databaseURL: requiredEnv("FIREBASE_DATABASE_URL"),
-    });
+  const index = argv.indexOf("--iterations");
+  if (index >= 0 && argv[index + 1]) {
+    const value = Number(argv[index + 1]);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 1;
   }
-  return admin.database();
-}
-
-async function fetchPayload() {
-  return await new Promise((resolve, reject) => {
-    const request = https.request(
-      API_URL,
-      {
-        method: "GET",
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "application/json",
-        },
-        timeout: 45_000,
-      },
-      (response) => {
-        const chunks = [];
-        response.on("data", (chunk) => chunks.push(chunk));
-        response.on("end", () => {
-          const status = response.statusCode || 0;
-          const bodyText = Buffer.concat(chunks).toString("utf8");
-          if (status < 200 || status >= 300) {
-            reject(new Error(`Upstream HTTP ${status}: ${bodyText.slice(0, 200)}`));
-            return;
-          }
-          try {
-            resolve(JSON.parse(bodyText));
-          } catch (error) {
-            reject(new Error(`Upstream JSON parse failed: ${String(error)}`));
-          }
-        });
-      }
-    );
-    request.on("timeout", () => request.destroy(new Error("Upstream timeout")));
-    request.on("error", (error) => reject(error));
-    request.end();
-  });
-}
-
-function normalizeRecords(payload, timestamp) {
-  if (!Array.isArray(payload)) return [];
-  const records = [];
-  for (const item of payload) {
-    if (!item || typeof item !== "object") continue;
-    const ip = item.ipAddress || item.ip;
-    const port = item.port;
-    const onlinePlayers = item.onlinePlayers;
-    const maxplayers = item.maxplayers;
-    if (!ip || port == null || onlinePlayers == null || maxplayers == null) continue;
-
-    records.push({
-      timestamp,
-      ip: String(ip),
-      port: Number(port),
-      hostname: String(item.hostname || ""),
-      gamemode: String(item.gamemode || ""),
-      mapname: String(item.mapname || item.map || ""),
-      onlinePlayers: Number(onlinePlayers),
-      maxplayers: Number(maxplayers),
-      worldtime: String(item.worldtime || item.time || ""),
-      weather: item.weather == null ? "" : String(item.weather),
-      online: item.online == null ? 1 : Number(item.online),
-    });
-  }
-  return records;
-}
-
-function toServerKey(ip, port) {
-  return `${String(ip).replaceAll(".", "_")}:${Number(port)}`;
-}
-
-async function deleteOldSnapshots(db, cutoffTimestamp) {
-  const ref = db.ref("snapshots");
-  const oldSnap = await ref.orderByKey().endAt(String(cutoffTimestamp)).limitToFirst(500).once("value");
-  const old = oldSnap.val() || {};
-  const keys = Object.keys(old);
-  if (!keys.length) return 0;
-
-  const updates = {};
-  for (const key of keys) {
-    updates[`snapshots/${key}`] = null;
-  }
-  await db.ref().update(updates);
-  return keys.length;
+  return 1;
 }
 
 async function main() {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const payload = await fetchPayload();
-  const records = normalizeRecords(payload, timestamp);
-
-  const serversById = {};
-  for (const record of records) {
-    const id = toServerKey(record.ip, record.port);
-    serversById[id] = record;
-  }
-
+  const iterations = parseIterations(process.argv.slice(2));
   const db = getDatabase();
-  await db.ref().update({
-    [`snapshots/${timestamp}`]: serversById,
-    latest: { timestamp, servers: serversById },
-  });
+  const state = { catalog: null };
+  const startedAt = Date.now();
+  let okCount = 0;
+  let skipCount = 0;
+  let failCount = 0;
 
-  const cutoff = timestamp - 30 * 24 * 60 * 60;
-  let deleted = 0;
-  for (let i = 0; i < 20; i += 1) {
-    const batch = await deleteOldSnapshots(db, cutoff);
-    deleted += batch;
-    if (batch === 0) break;
+  for (let i = 0; i < iterations; i += 1) {
+    // Grid tetap 60 detik dari collect pertama supaya tidak drift dan tidak
+    // melewatkan menit saat proses sebelumnya melewati batas menit.
+    if (i > 0) {
+      const target = startedAt + i * 60_000;
+      const waitMs = target - Date.now();
+      if (waitMs > 0) await sleep(waitMs);
+    }
+
+    try {
+      const result = await collectOnce(db, { state });
+      if (result && result.skipped) {
+        skipCount += 1;
+      } else {
+        okCount += 1;
+      }
+      console.log(JSON.stringify(result));
+    } catch (error) {
+      failCount += 1;
+      console.error(
+        JSON.stringify({
+          ok: false,
+          attempt: i + 1,
+          iterations,
+          message: error && error.message ? error.message : String(error),
+        })
+      );
+      if (iterations === 1) throw error;
+    }
   }
 
-  console.log(JSON.stringify({ ok: true, timestamp, servers: records.length, deletedSnapshots: deleted }));
-
-  // Ensure the process can exit cleanly on GitHub Actions runners.
-  try {
-    await admin.app().delete();
-  } catch {
-    // Ignore: best-effort cleanup.
+  if (iterations > 1 && okCount === 0 && skipCount === 0) {
+    throw new Error("All collection attempts failed");
   }
+  console.log(JSON.stringify({ ok: true, iterations, okCount, skipCount, failCount }));
 }
 
-main().catch((error) => {
-  console.error("Collect job failed", error);
-  process.exit(1);
-});
+main()
+  .catch((error) => {
+    console.error("Collect job failed", error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    try {
+      if (admin.apps.length) await admin.app().delete();
+    } catch {
+      // best-effort cleanup
+    }
+  });
