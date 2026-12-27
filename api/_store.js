@@ -18,7 +18,7 @@ const SOURCE_BUCKET_SECONDS = {
   agg60: 60 * 60,
 };
 
-const STALE_SECONDS = 55;
+const STALE_SECONDS = 75;
 const WAIT_FOR_LOCK_MS = 12_000;
 const WAIT_POLL_MS = 400;
 
