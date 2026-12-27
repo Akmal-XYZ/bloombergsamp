@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_5">
-  <link rel="stylesheet" href="world.css?v=20261227_5">
+  <link rel="stylesheet" href="style.css?v=20261227_6">
+  <link rel="stylesheet" href="world.css?v=20261227_6">
+  <link rel="stylesheet" href="terminal.css?v=20261227_6">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -88,7 +89,24 @@
       <span>Mohon tunggu sebentar</span>
     </div>
   </div>
+  <div id="tickerBar" class="ticker-bar" aria-label="Ticker pergerakan server">
+    <div id="tickerTrack" class="ticker-track"></div>
+  </div>
+  <nav id="commandBar" class="command-bar" aria-label="Command bar terminal">
+    <div class="command-tabs" role="tablist" aria-label="Panel terminal">
+      <button type="button" class="command-tab is-active" data-command="issg" role="tab" aria-selected="true"><span class="command-key">F1</span> ISSG</button>
+      <button type="button" class="command-tab" data-command="server" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F2</span> SERVER</button>
+      <button type="button" class="command-tab" data-command="news" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F3</span> NEWS</button>
+      <button type="button" class="command-tab" data-command="vs" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F4</span> VS</button>
+    </div>
+    <div class="command-search">
+      <span class="command-search-label" aria-hidden="true">CARI</span>
+      <input id="commandSearch" type="search" list="commandServerList" placeholder="ketik kode server" aria-label="Cari server lewat kode atau nama" autocomplete="off" spellcheck="false">
+      <datalist id="commandServerList"></datalist>
+    </div>
+  </nav>
   <div class="shell">
+    <section id="issgStrip" class="issg-strip" aria-label="Indikator ISSG"></section>
     <header class="masthead">
       <div>
         <p class="eyebrow">LOCAL-FIRST ANALYTICS</p>
@@ -344,15 +362,20 @@
             <thead>
               <tr>
                 <th>Rank</th>
+                <th class="pin-cell" aria-label="Watchlist">★</th>
                 <th>Server</th>
                 <th id="playersHeader">Players</th>
-                <th id="capacityHeader">Capacity</th>
+                <th id="capacityHeader" class="col-optional">Capacity</th>
                 <th id="deltaHeader">Delta</th>
+                <th id="shareHeader">Share</th>
+                <th id="recordHeader" class="col-optional">Record</th>
+                <th id="rankHeader">Rank Δ</th>
+                <th id="sparkHeader">Trend</th>
               </tr>
             </thead>
             <tbody id="serverTableBody">
               <tr>
-                <td colspan="5" class="empty-state">No data loaded yet.</td>
+                <td colspan="10" class="empty-state">No data loaded yet.</td>
               </tr>
             </tbody>
           </table>
@@ -411,8 +434,9 @@
     </footer>
   </div>
 
-  <script src="story.js?v=20261227_5"></script>
-  <script src="app.js?v=20261227_5"></script>
-  <script src="world.js?v=20261227_5"></script>
+  <script src="story.js?v=20261227_6"></script>
+  <script src="terminal.js?v=20261227_6"></script>
+  <script src="app.js?v=20261227_6"></script>
+  <script src="world.js?v=20261227_6"></script>
 </body>
 </html>

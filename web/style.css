@@ -728,7 +728,18 @@ tbody td {
   }
 
   .insight-help::after {
-    right: auto;
-    left: 0;
+    right: 0;
+    left: auto;
+    width: 220px;
+    max-width: calc(100vw - 48px);
   }
+}
+
+.insight-card-head {
+  min-width: 0;
+}
+
+.insight-card-head .status-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

@@ -266,7 +266,7 @@
   max-width: 100%;
   overflow: hidden;
   color: #f8fafc;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -416,7 +416,7 @@
 
 .world-event-type {
   color: var(--muted);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -575,14 +575,14 @@
   align-items: center;
   color: var(--muted);
   font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   white-space: nowrap;
 }
 
 .world-heat-hour {
   color: #64748b;
   font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 0.64rem;
+  font-size: 0.7rem;
   text-align: left;
 }
 
@@ -861,7 +861,7 @@ body.world-fullscreen-active {
 .news-badge {
   display: inline-block;
   font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   padding: 1px 5px;
   border-radius: 4px;
@@ -889,7 +889,7 @@ body.world-fullscreen-active {
 
 .news-code {
   font-family: "Cascadia Code", Consolas, monospace;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--accent);
   border: 1px solid rgba(245, 158, 11, 0.35);
   border-radius: 4px;
@@ -897,7 +897,7 @@ body.world-fullscreen-active {
 }
 
 .news-repeat {
-  font-size: 10px;
+  font-size: 11px;
   color: #fca5a5;
 }
 

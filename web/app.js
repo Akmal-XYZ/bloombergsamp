@@ -4989,51 +4989,85 @@ function renderTable() {
 
   const startIndex = (state.page - 1) * PAGE_SIZE;
   const pageRows = state.filteredLeaderboardRows.slice(startIndex, startIndex + PAGE_SIZE);
+  const isTracked = state.leaderboardMode === "tracked";
 
   if (!pageRows.length) {
     elements.tableBody.innerHTML = `
       <tr>
-        <td colspan="5" class="empty-state">No servers match the current filter.</td>
+        <td colspan="10" class="empty-state">No servers match the current filter.</td>
       </tr>
     `;
   } else {
     elements.tableBody.innerHTML = pageRows
       .map((server, index) => {
         const rank = startIndex + index + 1;
-        if (state.leaderboardMode === "tracked") {
-          const avgClass = getTrackedAvgClass(server, pageRows);
-          return `
-          <tr>
-            <td>${rank}</td>
+        const pinned = typeof isServerPinned === "function" && isServerPinned(server.id);
+        const code = typeof getServerCodeById === "function" ? getServerCodeById(server.id) : "";
+        const pinBtn = `<button type="button" class="pin-btn${pinned ? " is-pinned" : ""}" data-pin-server="${escapeHtml(server.id)}" aria-pressed="${pinned ? "true" : "false"}" title="${pinned ? "Lepas dari watchlist" : "Pin ke watchlist SERVER SAYA"}" aria-label="${pinned ? "Lepas pin server" : "Pin server"}">${pinned ? "★" : "☆"}</button>`;
+        const rankChange =
+          typeof getRankChangeInfo === "function"
+            ? getRankChangeInfo(server, rank, state.leaderboardMode)
+            : { available: false, diff: 0 };
+        let rankArrow = '<span class="rank-flat" title="Belum ada pembanding rank">–</span>';
+        if (rankChange.available) {
+          if (rankChange.diff > 0) {
+            rankArrow = `<span class="rank-up" title="Naik ${rankChange.diff} peringkat">▲${rankChange.diff}</span>`;
+          } else if (rankChange.diff < 0) {
+            rankArrow = `<span class="rank-down" title="Turun ${Math.abs(rankChange.diff)} peringkat">▼${Math.abs(rankChange.diff)}</span>`;
+          } else {
+            rankArrow = '<span class="rank-flat" title="Rank tetap">–</span>';
+          }
+        }
+        const sharePct =
+          typeof getServerSharePct === "function"
+            ? getServerSharePct(server, state.leaderboardMode)
+            : null;
+        const shareText = sharePct !== null && Number.isFinite(sharePct) ? `${fmtDec1(sharePct)}%` : "–";
+        const sparkValues = typeof getServerSparkValues === "function" ? getServerSparkValues(server) : [];
+        const sparkCell =
+          sparkValues.length >= 2
+            ? `<canvas class="row-spark" width="64" height="20" data-id="${escapeHtml(server.id)}" aria-hidden="true"></canvas>`
+            : '<span class="rank-flat">–</span>';
+        const serverCell = `
             <td class="server-name">
-              <div class="server-primary">${escapeHtml(getServerDisplayName(server))}</div>
+              <div class="server-primary"><span class="server-code">${escapeHtml(code)}</span> ${escapeHtml(getServerDisplayName(server))}</div>
               ${
                 getServerSubtitle(server)
                   ? `<div class="server-secondary">${escapeHtml(getServerSubtitle(server))}</div>`
                   : ""
               }
-            </td>
+            </td>`;
+        if (isTracked) {
+          const avgClass = getTrackedAvgClass(server, pageRows);
+          return `
+          <tr data-server-id="${escapeHtml(server.id)}">
+            <td>${rank}</td>
+            <td class="pin-cell">${pinBtn}</td>
+            ${serverCell}
             <td>${formatNumber(server.peakPlayers)}</td>
-            <td>${formatNumber(server.monthlyCapacity)}</td>
+            <td class="col-optional">${formatNumber(server.monthlyCapacity)}</td>
             <td><span class="${avgClass}">${formatNumber(Math.round(server.avgPlayers || 0))}</span></td>
+            <td>${escapeHtml(shareText)}</td>
+            <td class="col-optional">${formatNumber(server.peakPlayers)}</td>
+            <td>${rankArrow}</td>
+            <td class="spark-cell">${sparkCell}</td>
           </tr>
         `;
         }
         const delta = getServerDeltaForRange(server, state.selectedRange);
+        const record = getMonthlyRecordForServer(server.id);
         return `
-          <tr>
+          <tr data-server-id="${escapeHtml(server.id)}">
             <td>${rank}</td>
-            <td class="server-name">
-              <div class="server-primary">${escapeHtml(getServerDisplayName(server))}</div>
-              ${
-                getServerSubtitle(server)
-                  ? `<div class="server-secondary">${escapeHtml(getServerSubtitle(server))}</div>`
-                  : ""
-              }
-            </td>
+            <td class="pin-cell">${pinBtn}</td>
+            ${serverCell}
             <td>${formatNumber(server.latest.onlinePlayers)}</td>
-            <td>${formatNumber(server.latest.maxplayers)}</td>
+            <td class="col-optional">${formatNumber(server.latest.maxplayers)}</td>
             <td><span class="${getDeltaClass(delta)}">${formatDelta(delta)}</span></td>
+            <td>${escapeHtml(shareText)}</td>
+            <td class="col-optional">${record ? formatNumber(record) : "–"}</td>
+            <td>${rankArrow}</td>
+            <td class="spark-cell">${sparkCell}</td>
           </tr>
         `;
       })
@@ -5043,6 +5077,13 @@ function renderTable() {
   elements.pageIndicator.textContent = `Page ${state.page} / ${totalPages}`;
   elements.prevPageButton.disabled = state.page <= 1;
   elements.nextPageButton.disabled = state.page >= totalPages;
+  if (
+    typeof window !== "undefined" &&
+    window.SampTerminal &&
+    typeof window.SampTerminal.drawLeaderboardSparklines === "function"
+  ) {
+    window.SampTerminal.drawLeaderboardSparklines();
+  }
 }
 
 function getSelectedSeries() {
@@ -5455,6 +5496,13 @@ function renderAll() {
   updateDeltaHeader();
   if (typeof window !== "undefined" && window.SampWorld && typeof window.SampWorld.render === "function") {
     window.SampWorld.render();
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.SampTerminal &&
+    typeof window.SampTerminal.render === "function"
+  ) {
+    window.SampTerminal.render();
   }
 }
 
