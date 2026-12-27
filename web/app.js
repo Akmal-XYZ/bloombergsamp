@@ -44,6 +44,886 @@ const WEATHER_NAME_TO_CODE = Object.entries(WEATHER_LABELS).reduce((accumulator,
   return accumulator;
 }, {});
 
+const INSIGHT_COPY = {
+  "quality": {
+    "title": "Kualitas Data",
+    "branches": {
+      "kosong": {
+        "tone": "tie",
+        "variants": [
+          "Belum ada sampel di rentang {range}. Coba rentang lebih panjang atau tekan Refresh.",
+          "Rentang {range} masih kosong. Tidak ada angka yang bisa diceritakan dulu.",
+          "Nol sampel terbaca. Cek apakah collector jalan, lalu muat ulang."
+        ]
+      },
+      "satu": {
+        "tone": "tie",
+        "variants": [
+          "Baru 1 sampel ({latest} {unit}). Itu potret sesaat, belum bisa disebut tren.",
+          "Cuma satu titik terekam. Tunggu sampel berikutnya sebelum menilai naik atau turun.",
+          "Satu angka saja: {latest}. Arah dan kestabilan belum bisa dihitung."
+        ]
+      },
+      "muda": {
+        "tone": "tie",
+        "variants": [
+          "Rekaman baru mulai {since}. Label {range} belum terisi penuh, baca sebagai tren sebagian.",
+          "Data tersedia sejak {since}: {hours} jam kontinu dari {rangeHours} jam yang diminta.",
+          "Riwayatnya masih pendek (mulai {since}). Pola harian belum bisa dipastikan."
+        ]
+      },
+      "tipis": {
+        "tone": "tie",
+        "variants": [
+          "Terekam kontinu {hours} dari {rangeHours} jam, {gaps} lubang. Anggap semua kesimpulan sementara.",
+          "Banyak bagian kosong: lubang terpanjang {gap}. Yang terjadi di dalamnya tidak diketahui.",
+          "Hanya {n} sampel dengan {gaps} jeda. Cukup untuk gambaran kasar, belum untuk keputusan besar."
+        ]
+      },
+      "bolong": {
+        "tone": "tie",
+        "variants": [
+          "{hours} dari {rangeHours} jam terekam. Tren masih terbaca, detail di {gaps} lubang hilang.",
+          "Ada {gaps} lubang data (terpanjang {gap}). Lubang rekaman bukan bukti server mati.",
+          "Cakupan {cov}%. Hitungan perubahan hanya memakai titik yang benar-benar bersambung."
+        ]
+      },
+      "baik": {
+        "tone": "up",
+        "variants": [
+          "Cakupan {cov}% dari {n} sampel. Angka di bawah punya dasar yang cukup.",
+          "Rekaman rapat: {hours} dari {rangeHours} jam. Pola di rentang ini layak dipercaya.",
+          "{n} sampel tanpa jeda berarti ({cov}%). Aman untuk dipakai membandingkan."
+        ]
+      }
+    }
+  },
+  "availability": {
+    "title": "Availability",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Sampel timeline belum cukup untuk menilai uptime.",
+          "Status hidup-mati butuh minimal 2 sampel. Tunggu sebentar.",
+          "Belum bisa menghitung uptime dari {tlN} sampel."
+        ]
+      },
+      "migrasi": {
+        "tone": "down",
+        "variants": [
+          "Offline {offNow} sejak {lastSeen}. Mungkin ganti IP atau port.",
+          "Sudah lebih dari 3 hari tidak muncul. Bisa jadi pindah alamat atau berhenti.",
+          "Jejak terakhir {lastSeen}. Bisa jadi muncul lagi di alamat baru."
+        ]
+      },
+      "off_lama": {
+        "tone": "down",
+        "variants": [
+          "Offline {offNow}. Wilayah ini gelap sejak {lastSeen}.",
+          "Sudah {offNow} tidak merespons. Bisa jadi maintenance.",
+          "Mati cukup lama ({offNow}). Penduduknya tidak bisa masuk selama itu."
+        ]
+      },
+      "off_baru": {
+        "tone": "down",
+        "variants": [
+          "Baru offline sekitar {offNow}. Bisa saja hanya restart.",
+          "Tidak terbaca sejak {lastSeen}. Sampel berikutnya akan memperjelas.",
+          "Status terakhir OFF. Resolusi data {res}, jadi durasi pastinya bisa berbeda."
+        ]
+      },
+      "pernah_off": {
+        "tone": "tie",
+        "variants": [
+          "Online di {onN} dari {tlN} sampel; total offline {off} dalam {offCount} kejadian.",
+          "Ada {offCount} kali terputus ({off}). Perhatikan apakah jamnya berulang.",
+          "Sekarang hidup, tapi sempat hilang {off}. Kalau berulang di jam sama, cari penyebabnya."
+        ]
+      },
+      "penuh": {
+        "tone": "up",
+        "variants": [
+          "Online di {onN} dari {tlN} sampel. Tidak ada putus yang tertangkap.",
+          "Bersih sepanjang {range}: semua sampel menunjukkan server hidup.",
+          "{tlN} kali dicek, {onN} kali hidup. Restart lebih singkat dari {res} bisa lolos."
+        ]
+      },
+      "penuh_parsial": {
+        "tone": "neutral",
+        "variants": [
+          "Hidup di semua {tlN} sampel, tapi rekaman hanya {cov}% rentang. Sisanya tidak diketahui.",
+          "100% dari yang terekam saja. Ada {gaps} lubang yang tidak bisa dinilai.",
+          "Belum ada OFF tertangkap. Ini belum sama dengan jaminan uptime {range} penuh."
+        ]
+      }
+    }
+  },
+  "position": {
+    "title": "Posisi Sekarang",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Sekarang {latest} {unit}. Perlu minimal 4 sampel untuk tahu ini tinggi atau rendah.",
+          "Baru {n} sampel; posisi {latest} belum punya pembanding.",
+          "Angka terkini {latest}. Rentang normalnya belum terbentuk."
+        ]
+      },
+      "datar": {
+        "tone": "neutral",
+        "variants": [
+          "Tidak bergeser: {latest} {unit} di semua sampel.",
+          "Semua sampel menunjukkan {latest}. Tidak ada puncak atau lembah.",
+          "Angka terkunci di {latest} selama rentang terekam."
+        ]
+      },
+      "puncak": {
+        "tone": "up",
+        "variants": [
+          "{latest} {unit}, praktis di puncak rentang ({max}). Waktu yang pas memantau beban dan antrean.",
+          "Sedang di titik teratas {range}.",
+          "Nyaris rekor rentang ini. Wilayah sedang padat-padatnya."
+        ]
+      },
+      "atas": {
+        "tone": "up",
+        "variants": [
+          "{latest} {unit}, lebih tinggi dari {pct}% sampel; tinggal {abovePeak} ke puncak {max}.",
+          "Di zona ramai: {vsMed}% di atas median ({median}).",
+          "Posisi kuat. Puncak rentang {max} terjadi {maxTime}, selisih {abovePeak}."
+        ]
+      },
+      "tengah": {
+        "tone": "neutral",
+        "variants": [
+          "{latest} {unit}, dekat kebiasaan (median {median}). Belum ada sinyal luar biasa.",
+          "Di tengah rentang {min}–{max}. Situasi normal untuk server ini.",
+          "Posisi persentil {pct}. Tidak sedang ramai, tidak sedang sepi."
+        ]
+      },
+      "lantai": {
+        "tone": "down",
+        "variants": [
+          "{latest} {unit}, menyentuh titik terendah rentang.",
+          "Sedang di dasar: puncaknya {max}, sekarang tinggal {latest}.",
+          "Titik paling sepi {range}."
+        ]
+      },
+      "bawah": {
+        "tone": "tie",
+        "variants": [
+          "{latest} {unit}, {vsMed}% di bawah median ({median}).",
+          "Lebih sepi dari biasanya: hanya {pct}% sampel yang serendah ini atau lebih.",
+          "Masih {drawdownPct}% di bawah puncak {max}."
+        ]
+      }
+    }
+  },
+  "momentum": {
+    "title": "Perubahan & Laju",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Perubahan butuh 2 sampel; sekarang baru {n}.",
+          "Belum ada pembanding awal untuk rentang ini.",
+          "Arah belum bisa dihitung. Tunggu sampel berikutnya."
+        ]
+      },
+      "dari_kecil": {
+        "tone": "neutral",
+        "variants": [
+          "Dari {first} ke {latest} {unit} ({delta}). Awalnya terlalu kecil untuk dihitung persen.",
+          "Berubah {delta} dari basis hanya {first}. Lihat angka mutlaknya.",
+          "Start {first}, kini {latest}. Persentase akan menyesatkan di basis sekecil ini."
+        ]
+      },
+      "naik_lanjut": {
+        "tone": "up",
+        "variants": [
+          "Naik {delta} ({first} → {latest}) dan masih menanjak sekitar {rate}/jam.",
+          "Arus masuk belum berhenti: {rate}/jam di segmen terakhir, total {deltaPct}.",
+          "Tumbuh {deltaPct}. Penduduknya terus bertambah di rentang ini."
+        ]
+      },
+      "naik_tertahan": {
+        "tone": "tie",
+        "variants": [
+          "Total naik {deltaPct}, tapi di segmen terakhir sudah tidak bertambah.",
+          "{first} → {latest}. Dorongannya mereda; kemungkinan mendekati puncak periode ini.",
+          "Kenaikan {delta} sudah terjadi, sekarang mendatar atau turun. Lihat apakah bertahan."
+        ]
+      },
+      "naik_tipis": {
+        "tone": "up",
+        "variants": [
+          "Naik pelan {delta} ({deltaPct}). Positif, tapi masih bisa jadi ayunan harian.",
+          "{first} → {latest}. Pertumbuhan kecil; bandingkan di jam yang sama besok.",
+          "Tambah {delta} {unit}. Belum cukup besar untuk disebut tren baru."
+        ]
+      },
+      "datar": {
+        "tone": "neutral",
+        "variants": [
+          "Awal {first}, kini {latest}. Praktis di tempat.",
+          "Selisih cuma {delta}. Cek kartu Tertinggi/Terendah: tengah rentangnya bisa tetap bergejolak.",
+          "Tidak ada pergeseran bersih selama {range}."
+        ]
+      },
+      "turun_tipis": {
+        "tone": "neutral",
+        "variants": [
+          "Turun tipis {delta} ({deltaPct}). Masih dalam batas wajar.",
+          "{first} → {latest}. Pelemahan kecil, belum bisa disebut tren.",
+          "Berkurang {delta} {unit}; lihat apakah jam sekarang memang lebih sepi."
+        ]
+      },
+      "turun_balik": {
+        "tone": "tie",
+        "variants": [
+          "Masih {deltaPct} dari awal, tapi sudah berbalik naik {rate}/jam.",
+          "{first} → {latest}. Titik terburuk tampaknya lewat; segmen terakhir menanjak.",
+          "Belum pulih, tapi arahnya membaik ({rate}/jam)."
+        ]
+      },
+      "turun": {
+        "tone": "down",
+        "variants": [
+          "Turun {delta} ({first} → {latest}). Penyusutannya nyata.",
+          "Kehilangan {deltaPct} selama {range}. Bandingkan dengan Pangsa Pasar: pasar ikut turun?",
+          "Arahnya melemah, walau siklus jam sepi bisa ikut berperan."
+        ]
+      }
+    }
+  },
+  "alert": {
+    "title": "Tenang",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Sampel bersambung belum cukup untuk mendeteksi kejadian.",
+          "Belum bisa membedakan lonjakan dari gerak biasa.",
+          "Deteksi aktif setelah ada minimal 3 pasangan sampel."
+        ],
+        "title": "Alert"
+      },
+      "drop_aktif": {
+        "tone": "down",
+        "variants": [
+          "{evFrom} → {evTo} pada {evTime}, belum pulih setelah {ago}.",
+          "Jatuh {evPct} {ago} lalu dan masih tertahan.",
+          "Penurunan tajam belum kembali ke kisaran semula. Ini prioritas dicek."
+        ],
+        "title": "Drop Alert"
+      },
+      "spike_aktif": {
+        "tone": "up",
+        "variants": [
+          "{evFrom} → {evTo} pada {evTime} dan bertahan.",
+          "Lonjakan {evPct} masih terjaga.",
+          "Pemain datang serentak {ago} lalu. Ada sesuatu yang menarik mereka."
+        ],
+        "title": "Spike Alert"
+      },
+      "drop_pulih": {
+        "tone": "up",
+        "variants": [
+          "Sempat jatuh {evPct} ({evTime}), pulih dalam sekitar {recovery}.",
+          "{evFrom} → {evTo}, lalu kembali dalam {recovery}. Pemain kembali cukup cepat.",
+          "Guncangan sudah lewat: kisaran normal tercapai lagi setelah {recovery}."
+        ],
+        "title": "Recovery"
+      },
+      "spike_reda": {
+        "tone": "neutral",
+        "variants": [
+          "Lonjakan {evPct} pada {evTime} surut dalam {recovery}. Efeknya sementara.",
+          "Sempat melonjak ke {evTo}, lalu lebih dari separuh tambahannya hilang.",
+          "Ramai sesaat: tambahan pemain tidak bertahan lewat {recovery}."
+        ],
+        "title": "Spike Reda"
+      },
+      "lama": {
+        "tone": "neutral",
+        "variants": [
+          "{events} gerakan tajam di {range}; terakhir {evPct} pada {evTime}.",
+          "Kejadian terakhir sudah {ago} lalu. Catatan, bukan alarm.",
+          "Pernah bergerak {evPct} ({evTime}). Lihat grafik kalau polanya berulang."
+        ],
+        "title": "Riwayat Kejadian"
+      },
+      "lompatan_gap": {
+        "tone": "tie",
+        "variants": [
+          "{gapFrom} → {gapTo} melewati jeda {gapDur}. Bertahap atau mendadak, tidak diketahui.",
+          "Selisih {gapPct} terjadi saat tidak ada rekaman. Tidak dihitung sebagai spike/drop.",
+          "Angka berubah besar di balik jeda {gapDur}. Jangan simpulkan penyebab dari sini."
+        ],
+        "title": "Lompatan di Lubang Data"
+      },
+      "tenang": {
+        "tone": "neutral",
+        "variants": [
+          "Tidak ada loncatan tajam di {pairs} pasangan sampel bersambung.",
+          "Pergerakan bertahap saja, tanpa lonjakan atau jatuh mendadak.",
+          "Arus normal. Tidak ada yang perlu ditangani dari sisi alert."
+        ],
+        "title": "Arus Pemain"
+      }
+    }
+  },
+  "average": {
+    "title": "Rata-rata",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Rata-rata dari {n} sampel belum mewakili apa pun.",
+          "Terlalu sedikit sampel; anggap {mean} sebagai angka sementara.",
+          "Butuh lebih banyak titik sebelum rata-rata berguna."
+        ]
+      },
+      "terseret": {
+        "tone": "neutral",
+        "variants": [
+          "Median {median}, rata-rata {mean}: periode sepi menarik angkanya turun.",
+          "Setengah sampel ada di atas {median}; rata-rata kalah karena ada lembah.",
+          "Kondisi \"biasanya\" lebih dekat ke {median} daripada {mean}."
+        ]
+      },
+      "terangkat": {
+        "tone": "tie",
+        "variants": [
+          "Median cuma {median}; rata-rata {mean} terangkat oleh jam-jam ramai.",
+          "Jangan pakai {mean} sebagai patokan harian: separuh waktu di {median} atau kurang.",
+          "Puncak singkat membuat rata-rata terlihat lebih besar dari keseharian."
+        ]
+      },
+      "seimbang": {
+        "tone": "neutral",
+        "variants": [
+          "Rata-rata {mean}, median {median}. Keduanya sejalan, patokan yang wajar.",
+          "Level khas sekitar {mean} {unit} dari {n} sampel.",
+          "Sekarang {latest}, dibanding kebiasaan {mean}."
+        ]
+      }
+    }
+  },
+  "high": {
+    "title": "Tertinggi",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Tertinggi sementara {max} dari {n} sampel.",
+          "Puncak sejati belum terlihat.",
+          "Baru {n} titik; angka {max} mudah terlewati."
+        ]
+      },
+      "kini": {
+        "tone": "up",
+        "variants": [
+          "{max} {unit} adalah angka sekarang, tertinggi di rentang ini.",
+          "Puncak sedang berlangsung.",
+          "Belum ada yang lebih tinggi dari saat ini dalam {range}."
+        ]
+      },
+      "dataran": {
+        "tone": "up",
+        "variants": [
+          "Puncak {max} disertai {near} sampel di dekatnya: ramainya bertahan, bukan sesaat.",
+          "Level tertinggi cukup lama terjaga ({near} dari {n} sampel).",
+          "Ramai puncaknya lebar, bukan sekadar satu lonjakan."
+        ]
+      },
+      "tajam": {
+        "tone": "neutral",
+        "variants": [
+          "{max} pada {maxTime}, hanya sesaat ({near} sampel dekat puncak).",
+          "Puncak runcing: cepat naik ke {max}, tidak lama di sana.",
+          "Angka {max} pengecualian, bukan kapasitas harian."
+        ]
+      },
+      "lewat": {
+        "tone": "neutral",
+        "variants": [
+          "Puncak {max} pada {maxTime}; sekarang {drawdownPct}% di bawahnya.",
+          "Tertinggi {max} ({maxTime}), selisih {abovePeak} dari saat ini.",
+          "Target untuk dikejar lagi: {max}, tercapai {maxTime}."
+        ]
+      }
+    }
+  },
+  "low": {
+    "title": "Terendah",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Terendah sementara {min}; sampel masih sedikit.",
+          "Lantai rentang belum terbentuk.",
+          "Baru {n} titik, belum tahu seberapa sepi server bisa jadi."
+        ]
+      },
+      "nol": {
+        "tone": "tie",
+        "variants": [
+          "Pernah 0 pemain pada {minTime}. Wilayahnya sempat kosong.",
+          "Sempat kosong total ({minTime}).",
+          "Angka 0 tercatat saat status online. Layak diperiksa."
+        ]
+      },
+      "kini": {
+        "tone": "down",
+        "variants": [
+          "{min} adalah angka saat ini, sekaligus terendah di rentang.",
+          "Sedang di lantai rentang ini.",
+          "Belum pernah sesepi ini dalam data {range}."
+        ]
+      },
+      "lebar": {
+        "tone": "neutral",
+        "variants": [
+          "Terendah {min} ({minTime}); puncaknya {ratio}× lipat. Siklus ramai-sepinya besar.",
+          "Dari {min} sampai {max}. Paling lengang sekitar jam {minHour}.",
+          "Jam sepi jauh berbeda dari jam ramai ({ratio}×)."
+        ]
+      },
+      "sedang": {
+        "tone": "neutral",
+        "variants": [
+          "Lantai {min} pada {minTime}, puncak {ratio}× lipatnya.",
+          "Titik tersepi {min}. Ayunannya masih wajar.",
+          "Turun paling jauh ke {min}; sekarang {latest}."
+        ]
+      },
+      "kokoh": {
+        "tone": "up",
+        "variants": [
+          "Bahkan saat tersepi masih {min}. Basis pemain sangat rapat.",
+          "Puncak hanya {ratio}× lantai: ramainya merata.",
+          "Tidak pernah di bawah {min} pada sampel yang terekam."
+        ]
+      }
+    }
+  },
+  "peak": {
+    "title": "Jam Ramai",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Rentang {range} terlalu pendek untuk mencari jam ramai. Pilih 24 Jam atau lebih.",
+          "Belum cukup variasi jam untuk menyebut puncak.",
+          "Jam ramai butuh data dari beberapa jam berbeda."
+        ]
+      },
+      "kasar": {
+        "tone": "neutral",
+        "variants": [
+          "Titik per 6 jam: puncak hanya bisa diperkirakan sekitar {window}. Pakai 7 Hari untuk detail.",
+          "Resolusi rentang ini kasar. Anggap {window} sebagai blok, bukan jam pasti.",
+          "Terlihat lebih ramai sekitar {window}; verifikasi di rentang 7 Hari."
+        ]
+      },
+      "sementara": {
+        "tone": "tie",
+        "variants": [
+          "Sejauh data ada, teramai {window} (rata-rata {winAvg}). Jam yang tidak terekam bisa lebih tinggi.",
+          "{window} memimpin di antara jam yang terekam saja.",
+          "Kandidat jam ramai: {window}. Cakupannya belum penuh."
+        ]
+      },
+      "datar": {
+        "tone": "neutral",
+        "variants": [
+          "Jam ramai tipis saja: {window} hanya {lift}% di atas rata-rata.",
+          "Traffic merata; tidak ada jam yang benar-benar dominan.",
+          "Event tidak terikat jam tertentu, selisih puncaknya kecil."
+        ]
+      },
+      "konsisten": {
+        "tone": "up",
+        "variants": [
+          "{window} jadi jam ramai di {hit} dari {days} hari. Cocok untuk jadwal tetap.",
+          "Pola berulang: {hit}/{days} hari puncaknya di sekitar {window}.",
+          "Menjelang {window} penduduk biasanya berkumpul."
+        ]
+      },
+      "berpindah": {
+        "tone": "tie",
+        "variants": [
+          "Jam puncak sering pindah: hanya {hit} dari {days} hari dekat {window}.",
+          "Belum ada jam tetap; tiap hari bisa berbeda.",
+          "{window} unggul secara rata-rata, tapi hariannya tidak konsisten."
+        ]
+      },
+      "tunggal": {
+        "tone": "neutral",
+        "variants": [
+          "{window} teramai: rata-rata {winAvg}, {lift}% di atas rata-rata rentang.",
+          "Gelombang tertinggi di {window}. Cek di 7 Hari apakah berulang.",
+          "Puncak periode ini {window}; satu periode belum membuktikan kebiasaan."
+        ]
+      }
+    }
+  },
+  "volatility": {
+    "title": "Volatilitas",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Perlu 8 pasangan sampel bersambung; baru {pairs}.",
+          "Kestabilan belum bisa diukur tanpa data rapat.",
+          "Terlalu sedikit langkah untuk membedakan stabil dari liar."
+        ]
+      },
+      "rendah": {
+        "tone": "up",
+        "variants": [
+          "Gerak khas hanya sekitar {typical} pemain per 15 menit. Mudah diprediksi.",
+          "Tenang: goyangan {vol}% per 15 menit. Perubahan besar akan cepat terlihat.",
+          "Antar sampel nyaris mulus. Kapasitas dan jadwal gampang direncanakan."
+        ]
+      },
+      "sedang": {
+        "tone": "neutral",
+        "variants": [
+          "Biasanya bergeser sekitar {typical} pemain per 15 menit. Dinamis tapi wajar.",
+          "Ayunan {vol}% per 15 menit: nilai dari beberapa sampel, bukan satu titik.",
+          "Ada gelombang kecil. Perubahan di bawah {typical} pemain belum berarti."
+        ]
+      },
+      "tinggi": {
+        "tone": "tie",
+        "variants": [
+          "Sering berayun sekitar {typical} pemain per 15 menit. Arus keluar-masuk deras.",
+          "Gerak {vol}% per 15 menit tergolong liar.",
+          "Angka mudah berubah; jangan menilai dari satu kali lihat."
+        ]
+      }
+    }
+  },
+  "direction": {
+    "title": "Konsistensi Arah",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Arah langkah butuh minimal 6 pasangan sampel.",
+          "Belum cukup langkah untuk melihat konsistensi.",
+          "Baru {pairs} langkah bersambung."
+        ]
+      },
+      "diam": {
+        "tone": "neutral",
+        "variants": [
+          "Semua perubahan terlalu kecil untuk dihitung.",
+          "Tidak ada langkah naik atau turun yang berarti.",
+          "Garisnya praktis rata."
+        ]
+      },
+      "searah_naik": {
+        "tone": "up",
+        "variants": [
+          "{ups} dari {pairs} langkah naik. Pertumbuhannya rapi, bukan sekali lompat.",
+          "Naik cukup konsisten dalam rekaman bersambung.",
+          "Sebagian besar gerak mengarah ke atas."
+        ]
+      },
+      "searah_turun": {
+        "tone": "down",
+        "variants": [
+          "{downs} dari {pairs} langkah turun. Pelemahannya bertahap dan konsisten.",
+          "Turun sedikit demi sedikit, hampir tanpa balasan naik.",
+          "Arah bawah dominan sepanjang rekaman."
+        ]
+      },
+      "zigzag": {
+        "tone": "tie",
+        "variants": [
+          "Arah berbalik {flips} kali. Banyak gerak, sedikit hasil.",
+          "Zigzag: {ups} naik, {downs} turun, saling menghapus.",
+          "Belum ada arah; abaikan naik-turun satu sampel."
+        ]
+      },
+      "campuran": {
+        "tone": "neutral",
+        "variants": [
+          "{ups} langkah naik, {downs} turun. Ada fase berbeda di rentang ini.",
+          "Arahnya campur; lihat grafik untuk memisahkan fase naik dan turun.",
+          "Dalam segmen bersambung belum ada arah yang dominan."
+        ]
+      }
+    },
+    "overrideVariants": [
+      "Di rekaman bersambung arahnya berbeda dari hasil awal-akhir; sebagian perubahan terjadi di lubang data.",
+      "Total {delta}, tapi langkah yang terekam cenderung sebaliknya. Lubang data memegang sisanya.",
+      "Jangan baca {delta} sebagai gerak mulus; perubahan besarnya tidak terekam."
+    ]
+  },
+  "capacity": {
+    "title": "Kapasitas",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Kapasitas tidak dilaporkan server.",
+          "Tanpa angka slot, keterisian tidak bisa dihitung.",
+          "maxplayers kosong atau 0."
+        ]
+      },
+      "anomali": {
+        "tone": "tie",
+        "variants": [
+          "Terlapor {latest} pemain untuk {cap} slot. Cek konfigurasi maxplayers.",
+          "Pemain melebihi slot yang dilaporkan; angkanya perlu diverifikasi.",
+          "Data slot tidak masuk akal ({latest}/{cap})."
+        ]
+      },
+      "penuh": {
+        "tone": "tie",
+        "variants": [
+          "Sisa {free} slot. Pendatang baru bisa tertolak.",
+          "Praktis penuh ({occ}%). Permintaan mungkin lebih besar dari yang terlihat.",
+          "Hampir mentok ({occ}% terisi)."
+        ]
+      },
+      "hampir": {
+        "tone": "tie",
+        "variants": [
+          "{occ}% terisi, sisa {free}. Wilayahnya mulai sesak.",
+          "Ruang menipis: {free} slot lagi.",
+          "Mendekati batas slot yang dilaporkan."
+        ]
+      },
+      "sehat": {
+        "tone": "up",
+        "variants": [
+          "Terisi {occ}%, sisa {free} slot. Ramai dan masih lega.",
+          "Masih muat {free} pemain; puncak keterisian rentang ini {peakOcc}%.",
+          "Keterisian nyaman untuk tumbuh tanpa ubah slot."
+        ]
+      },
+      "pernah_penuh": {
+        "tone": "neutral",
+        "variants": [
+          "Sekarang {occ}%, padahal sempat {peakOcc}%. Kapasitas diuji di jam ramai.",
+          "Longgar saat ini, padahal puncaknya {peakOcc}%.",
+          "{free} slot kosong sekarang, tapi tidak di jam puncak."
+        ]
+      },
+      "longgar": {
+        "tone": "neutral",
+        "variants": [
+          "{occ}% terisi. Masih banyak ruang untuk penduduk baru.",
+          "Masih {free} slot kosong.",
+          "Puncak rentang hanya {peakOcc}%. Kapasitas lebih dari cukup."
+        ]
+      },
+      "sepi": {
+        "tone": "neutral",
+        "variants": [
+          "Terisi {occ}% ({latest} dari {cap}).",
+          "Sebagian besar slot kosong. Angka slot besar tidak menambah pemain.",
+          "Ruang sangat luas dibanding penduduknya."
+        ]
+      }
+    }
+  },
+  "share": {
+    "title": "Pangsa Pasar",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Pangsa saat ini {share}% dari seluruh pemain terpantau.",
+          "Perlu dua titik untuk membandingkan dengan pasar.",
+          "Perbandingan pasar belum tersedia."
+        ]
+      },
+      "menang": {
+        "tone": "up",
+        "variants": [
+          "Pangsa {share0}% → {share}%: tumbuh lebih cepat dari server lain.",
+          "Server {srvPct} vs lainnya {restPct}. Pengaruhnya membesar.",
+          "Kenaikan ini bukan sekadar ikut arus; porsi naik {dShare} poin."
+        ]
+      },
+      "kalah_cepat": {
+        "tone": "tie",
+        "variants": [
+          "Pemain naik {srvPct}, tapi server lain {restPct}. Pangsa {share0}% → {share}%.",
+          "Naik, namun pasar naik lebih kencang. Porsi menyusut.",
+          "Tambahan penduduk dunia lebih banyak mengalir ke tempat lain."
+        ]
+      },
+      "tahan": {
+        "tone": "up",
+        "variants": [
+          "Pasar turun lebih dalam; porsinya justru naik ke {share}%.",
+          "Server {srvPct}, lainnya {restPct}. Lebih tahan dari rata-rata.",
+          "Pelemahan ini ringan dibanding pasar."
+        ]
+      },
+      "kalah": {
+        "tone": "down",
+        "variants": [
+          "Pemain {srvPct} sementara lainnya {restPct}; pangsa turun ke {share}%.",
+          "Penurunannya lebih dalam dari pasar. Penyebabnya mungkin lokal.",
+          "Porsi hilang {dShare} poin selama {range}."
+        ]
+      },
+      "stabil": {
+        "tone": "neutral",
+        "variants": [
+          "Pangsa bertahan sekitar {share}%, peringkat #{rank} dari {total}.",
+          "Bergerak seirama pasar.",
+          "Porsi nyaris tidak berubah ({share0}% → {share}%)."
+        ]
+      }
+    }
+  },
+  "drivers": {
+    "title": "Penggerak Pasar",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Butuh dua snapshot untuk mencari penggerak.",
+          "Belum ada pembanding antar server.",
+          "Penggerak pasar muncul setelah ada sampel kedua."
+        ]
+      },
+      "rotasi": {
+        "tone": "neutral",
+        "variants": [
+          "Total nyaris tetap, tapi pemain berpindah antar server.",
+          "Di balik total yang datar: {up} server naik, {dn} turun.",
+          "Rotasi: pergerakan terbesar {topName} ({topDiff})."
+        ]
+      },
+      "tenang": {
+        "tone": "neutral",
+        "variants": [
+          "Tidak ada penggerak berarti.",
+          "Pasar dan komposisinya relatif diam.",
+          "{up} naik, {dn} turun, semuanya kecil."
+        ]
+      },
+      "terpusat_naik": {
+        "tone": "tie",
+        "variants": [
+          "{topName} menyumbang {topShare}% kenaikan pasar.",
+          "Kenaikan bertumpu pada satu server: {topName} {topDiff}.",
+          "Tanpa {topName}, pertumbuhan jauh lebih kecil."
+        ]
+      },
+      "terpusat_turun": {
+        "tone": "down",
+        "variants": [
+          "{topShare}% penurunan berasal dari {topName}.",
+          "{topName} ({topDiff}) menyeret total.",
+          "Masalahnya terpusat, bukan seluruh pasar."
+        ]
+      },
+      "luas_naik": {
+        "tone": "up",
+        "variants": [
+          "{up} server naik vs {dn} turun; terbesar {topName} ({topDiff}).",
+          "Kenaikan tersebar, bukan milik satu server.",
+          "Pasar menghangat; {topName} memimpin tambahan."
+        ]
+      },
+      "luas_turun": {
+        "tone": "down",
+        "variants": [
+          "{dn} server turun vs {up} naik. Pelemahan menyebar.",
+          "Penurunan paling besar {topName} ({topDiff}), tapi bukan sendirian.",
+          "Seluruh dunia mendingin, bisa jadi karena jam sepi."
+        ]
+      }
+    }
+  },
+  "concentration": {
+    "title": "Konsentrasi",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Tidak ada pemain untuk dihitung porsinya.",
+          "Konsentrasi belum tersedia.",
+          "Snapshot terakhir kosong."
+        ]
+      },
+      "pekat": {
+        "tone": "tie",
+        "variants": [
+          "Tiga server memegang {top3}% pemain. Gangguan di salah satunya langsung terasa di total.",
+          "Pasar pekat: setara hanya {eff} server berukuran sama.",
+          "Sebagian besar pemain berkumpul di sedikit server."
+        ]
+      },
+      "sedang": {
+        "tone": "neutral",
+        "variants": [
+          "Top 3 memegang {top3}%; sisanya masih punya ruang berarti.",
+          "Cukup terpusat, setara {eff} server sama besar.",
+          "Pemimpin kuat, tapi belum menguasai pasar."
+        ]
+      },
+      "sebar": {
+        "tone": "up",
+        "variants": [
+          "Top 3 hanya {top3}%. Pemain tersebar.",
+          "Setara {eff} server berukuran sama: persaingan terbuka.",
+          "Tidak ada segelintir server yang mendominasi."
+        ]
+      }
+    }
+  },
+  "health": {
+    "title": "Health Score",
+    "branches": {
+      "na": {
+        "tone": "neutral",
+        "variants": [
+          "Belum cukup data untuk memberi nilai yang adil.",
+          "Skor ditahan sampai ada 8 pasangan sampel.",
+          "Lebih baik tanpa skor daripada skor tebakan."
+        ]
+      },
+      "baik": {
+        "tone": "up",
+        "variants": [
+          "Kuat secara umum. Yang paling bisa ditingkatkan: {weak} ({weakScore}).",
+          "Fondasi sehat; jaga {weak} agar tidak turun.",
+          "Sebagian besar indikator baik, terendah {weak}."
+        ]
+      },
+      "cukup": {
+        "tone": "neutral",
+        "variants": [
+          "Cukup, tertahan di {weak} ({weakScore}/100).",
+          "Titik paling rapuhnya ada pada {weak}.",
+          "Tidak bermasalah berat, tapi {weak} perlu diperhatikan."
+        ]
+      },
+      "lemah": {
+        "tone": "down",
+        "variants": [
+          "Perlu perhatian, mulai dari {weak} ({weakScore}/100).",
+          "Skor rendah terutama karena {weak}.",
+          "Komponen {weak} paling tertinggal."
+        ]
+      }
+    }
+  }
+};
+
 const state = {
   rows: [],
   servers: [],
@@ -201,7 +1081,7 @@ function getDateParts(unixSeconds) {
     day: lookup.day || "",
     month: lookup.month || "",
     year: lookup.year || "",
-    hour: lookup.hour || "",
+    hour: lookup.hour === "24" ? "00" : lookup.hour || "",
     minute: lookup.minute || "",
     second: lookup.second || "00",
   };
@@ -1381,219 +2261,1653 @@ function buildServerTimeline(server, rangeKey) {
   });
 }
 
-function analyzeAvailabilityTimeline(timelineItems, samplingIntervalSeconds) {
+const EXPECTED_INTERVAL_SECONDS = {
+  "10m": 60,
+  "1h": 60,
+  "6h": 300,
+  "12h": 600,
+  "24h": 900,
+  "7d": 7200,
+  "30d": 21600,
+};
+const ID_INT_FORMAT = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
+const ID_DEC1_FORMAT = new Intl.NumberFormat("id-ID", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const VOLATILITY_HYSTERESIS = new Map();
+
+function fmtInt(value) {
+  return Number.isFinite(value) ? ID_INT_FORMAT.format(Math.round(value)) : "—";
+}
+
+function fmtDec1(value) {
+  return Number.isFinite(value) ? ID_DEC1_FORMAT.format(value) : "—";
+}
+
+function fmtPct(value) {
+  return Number.isFinite(value) ? `${fmtDec1(value)}%` : "—";
+}
+
+function fmtSignedPct(value) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  const clean = Math.abs(value) < 0.05 ? 0 : value;
+  return `${clean > 0 ? "+" : ""}${fmtDec1(clean)}%`;
+}
+
+function fmtSignedInt(value) {
+  if (!Number.isFinite(value)) {
+    return "—";
+  }
+  const rounded = Math.round(value);
+  return `${rounded > 0 ? "+" : ""}${ID_INT_FORMAT.format(rounded)}`;
+}
+
+function fmtWibTime(unixSeconds) {
+  if (!unixSeconds) {
+    return "—";
+  }
+  const parts = getDateParts(unixSeconds);
+  return `${parts.hour}.${parts.minute} WIB`;
+}
+
+function fmtWibShort(unixSeconds) {
+  if (!unixSeconds) {
+    return "—";
+  }
+  const parts = getDateParts(unixSeconds);
+  return `${parts.day} ${parts.month} ${parts.hour}.${parts.minute} WIB`;
+}
+
+function fmtWibHour(unixSeconds) {
+  if (!unixSeconds) {
+    return "—";
+  }
+  return `${getDateParts(unixSeconds).hour}.00`;
+}
+
+function getInsightRangeLabel(rangeKey) {
+  if (rangeKey === "all") {
+    return "Semua Data";
+  }
+  return getRangeLabel(rangeKey);
+}
+
+function truncateText(value, maxLength) {
+  const clean = String(value ?? "")
+    .replaceAll("{", "(")
+    .replaceAll("}", ")")
+    .trim();
+  if (clean.length <= maxLength) {
+    return clean;
+  }
+  return `${clean.slice(0, Math.max(0, maxLength - 1))}…`;
+}
+
+function getWorldWibDateKey(unixSeconds) {
+  if (!unixSeconds) {
+    return "";
+  }
+  const parts = getDateParts(unixSeconds);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function getPeriodKey(latestTs, rangeKey) {
+  if (!latestTs) {
+    return "none";
+  }
+  const seconds = getRangeSeconds(rangeKey);
+  const dateKey = getWorldWibDateKey(latestTs);
+  if (seconds === null || seconds >= 24 * 60 * 60) {
+    return dateKey;
+  }
+  return `${dateKey}-${getDateParts(latestTs).hour}`;
+}
+
+function fnv1a(text) {
+  const input = String(text ?? "");
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+function computeSeriesMetrics(series, rangeKey) {
+  const rangeSeconds = getRangeSeconds(rangeKey);
+  const gapThreshold = getChartGapThresholdSeconds(rangeKey);
+  const rawPoints = Array.isArray(series) ? series : series?.points || [];
+  const normalized = rawPoints
+    .map((point) => ({
+      t: Number(point?.t ?? point?.timestamp),
+      v: Number(point?.v ?? point?.onlinePlayers ?? point?.issg),
+      cap: Math.max(0, Number(point?.cap ?? point?.maxplayers ?? 0) || 0),
+    }))
+    .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v))
+    .sort((left, right) => left.t - right.t);
+
+  const points = [];
+  normalized.forEach((point) => {
+    if (points.length && points[points.length - 1].t === point.t) {
+      points[points.length - 1] = point;
+    } else {
+      points.push(point);
+    }
+  });
+
+  const positiveDts = [];
+  for (let index = 1; index < points.length; index += 1) {
+    const dt = points[index].t - points[index - 1].t;
+    if (Number.isFinite(dt) && dt > 0) {
+      positiveDts.push(dt);
+    }
+  }
+  const expectedInterval =
+    EXPECTED_INTERVAL_SECONDS[rangeKey] ||
+    (positiveDts.length ? computeMedian(positiveDts) : 60);
+
+  if (!points.length) {
+    return {
+      pts: [],
+      n: 0,
+      pairs: 0,
+      E: expectedInterval,
+      validSec: 0,
+      coverage: 0,
+      gapCount: 0,
+      longestGapSec: 0,
+      sinceTs: 0,
+      lastTs: 0,
+      first: null,
+      latest: null,
+      mean: 0,
+      median: 0,
+      min: null,
+      max: null,
+      minTs: 0,
+      maxTs: 0,
+      delta: 0,
+      deltaPct: null,
+      pct: 0,
+      drawdownPct: 0,
+      rate: null,
+      flatRate: 1,
+      vol: null,
+      ups: 0,
+      downs: 0,
+      flips: 0,
+      flipRate: 0,
+      er: 0,
+      events: [],
+      latestEvent: null,
+      gapJumps: [],
+      latestGapJump: null,
+      validPairs: [],
+      gaps: [],
+    };
+  }
+
+  const n = points.length;
+  const sinceTs = points[0].t;
+  const lastTs = points[n - 1].t;
+  const values = points.map((point) => point.v);
+  const first = values[0];
+  const latest = values[n - 1];
+  const mean = values.reduce((sum, value) => sum + value, 0) / n;
+  const median = computeMedian(values);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+
+  let minTs = sinceTs;
+  let maxTs = sinceTs;
+  values.forEach((value, index) => {
+    if (value <= min) {
+      minTs = points[index].t;
+    }
+    if (value >= max) {
+      maxTs = points[index].t;
+    }
+  });
+
+  const delta = latest - first;
+  const deltaPct = first >= 10 ? (delta / first) * 100 : null;
+  const pct = (values.filter((value) => value <= latest).length / n) * 100;
+  const drawdownPct = max > 0 ? ((max - latest) / max) * 100 : 0;
+
+  const validPairs = [];
+  const gaps = [];
+  let validSec = 0;
+  for (let index = 1; index < n; index += 1) {
+    const prev = points[index - 1];
+    const cur = points[index];
+    const dt = cur.t - prev.t;
+    if (Number.isFinite(dt) && dt > 0 && dt <= gapThreshold) {
+      validPairs.push({
+        prevIndex: index - 1,
+        curIndex: index,
+        prev,
+        cur,
+        dt,
+        d: cur.v - prev.v,
+      });
+      validSec += dt;
+    } else if (Number.isFinite(dt) && dt > 0) {
+      gaps.push({ prev, cur, dt });
+    }
+  }
+
+  const pairs = validPairs.length;
+  const gapCount = gaps.length;
+  const longestGapSec = gaps.reduce((longest, gap) => Math.max(longest, gap.dt), 0);
+  const coverageDenominator = rangeSeconds || (n > 1 ? lastTs - sinceTs : 0);
+  const coverage = coverageDenominator > 0 ? Math.min(100, (validSec / coverageDenominator) * 100) : 0;
+
+  const rateWindow = Math.max(4 * expectedInterval, rangeSeconds ?? Math.max(1, lastTs - sinceTs) / 8);
+  let tailStart = n - 1;
+  while (tailStart > 0) {
+    const stepSeconds = points[tailStart].t - points[tailStart - 1].t;
+    if (!Number.isFinite(stepSeconds) || stepSeconds <= 0 || stepSeconds > gapThreshold) {
+      break;
+    }
+    if (points[tailStart - 1].t < lastTs - rateWindow) {
+      break;
+    }
+    tailStart -= 1;
+  }
+  let rate = null;
+  if (n - tailStart >= 3) {
+    const slopes = [];
+    for (let index = tailStart + 1; index < n; index += 1) {
+      const stepSeconds = points[index].t - points[index - 1].t;
+      if (stepSeconds > 0 && stepSeconds <= gapThreshold) {
+        slopes.push(((points[index].v - points[index - 1].v) / stepSeconds) * 3600);
+      }
+    }
+    if (slopes.length >= 2) {
+      rate = computeMedian(slopes);
+    }
+  }
+  const flatRate = Math.max(1, median * 0.01);
+
+  const scaledChanges = [];
+  validPairs.forEach((pair) => {
+    if (pair.prev.v >= 10) {
+      const change = ((pair.cur.v - pair.prev.v) / pair.prev.v) * 100 * Math.sqrt(900 / pair.dt);
+      if (Number.isFinite(change)) {
+        scaledChanges.push(change);
+      }
+    }
+  });
+  let vol = null;
+  if (scaledChanges.length >= 8) {
+    const center = computeMedian(scaledChanges);
+    const madScaled = computeMedian(scaledChanges.map((value) => Math.abs(value - center)));
+    vol = 1.4826 * madScaled;
+  }
+
+  const dead = Math.max(2, median * 0.01);
+  let ups = 0;
+  let downs = 0;
+  let flips = 0;
+  let lastSign = 0;
+  let sumD = 0;
+  let sumAbsD = 0;
+  validPairs.forEach((pair) => {
+    const difference = pair.d;
+    sumD += difference;
+    sumAbsD += Math.abs(difference);
+    const sign = difference > dead ? 1 : difference < -dead ? -1 : 0;
+    if (sign > 0) {
+      ups += 1;
+    } else if (sign < 0) {
+      downs += 1;
+    }
+    if (sign !== 0) {
+      if (lastSign !== 0 && sign !== lastSign) {
+        flips += 1;
+      }
+      lastSign = sign;
+    }
+  });
+  const flipRate = flips / Math.max(1, ups + downs - 1);
+  const er = sumAbsD === 0 ? 0 : sumD / sumAbsD;
+
+  const differences = validPairs.map((pair) => pair.d);
+  const diffMedian = computeMedian(differences);
+  const diffMad = computeMedian(differences.map((difference) => Math.abs(difference - diffMedian)));
+  const isEventNew = (eventTs) => lastTs - eventTs <= rateWindow;
+  const findRecoveryTime = (pair, isDrop, recoveryTarget) => {
+    for (let index = pair.curIndex + 1; index < n; index += 1) {
+      const stepSeconds = points[index].t - points[index - 1].t;
+      if (!Number.isFinite(stepSeconds) || stepSeconds <= 0 || stepSeconds > gapThreshold) {
+        break;
+      }
+      const recovered = isDrop ? points[index].v >= recoveryTarget : points[index].v <= recoveryTarget;
+      if (recovered) {
+        return points[index].t;
+      }
+    }
+    return null;
+  };
+  const eventCandidates = [];
+  validPairs.forEach((pair) => {
+    const difference = pair.d;
+    if (Math.abs(difference) < 10) {
+      return;
+    }
+    if (pair.prev.v > 0 && Math.abs(difference / pair.prev.v) < 0.15) {
+      return;
+    }
+    const zScore =
+      diffMad === 0
+        ? difference === diffMedian
+          ? 0
+          : Infinity
+        : (0.6745 * (difference - diffMedian)) / diffMad;
+    if (!(diffMad === 0 || Math.abs(zScore) >= 3.5)) {
+      return;
+    }
+
+    const baseValues = [];
+    let cursor = pair.prevIndex;
+    while (cursor >= 0 && baseValues.length < 4) {
+      baseValues.push(points[cursor].v);
+      if (cursor === 0) {
+        break;
+      }
+      const stepSeconds = points[cursor].t - points[cursor - 1].t;
+      if (!Number.isFinite(stepSeconds) || stepSeconds <= 0 || stepSeconds > gapThreshold) {
+        break;
+      }
+      cursor -= 1;
+    }
+    const base = computeMedian(baseValues);
+    const isDrop = difference < 0;
+    const recoveryTarget = isDrop ? base * 0.9 : base + 0.5 * difference;
+    eventCandidates.push({
+      type: isDrop ? "drop" : "spike",
+      time: pair.cur.t,
+      prevTime: pair.prev.t,
+      from: pair.prev.v,
+      to: pair.cur.v,
+      delta: difference,
+      pct: pair.prev.v > 0 ? Math.abs((difference / pair.prev.v) * 100) : null,
+      base,
+      recoveryTime: findRecoveryTime(pair, isDrop, recoveryTarget),
+    });
+  });
+
+  const events = [];
+  eventCandidates.forEach((candidate) => {
+    const lastEvent = events.length ? events[events.length - 1] : null;
+    // Langkah yang tepat merupakan titik pemulihan kejadian sebelumnya adalah pemulihan, bukan kejadian baru.
+    if (lastEvent && lastEvent.type !== candidate.type && lastEvent.recoveryTime === candidate.time) {
+      return;
+    }
+    const recoverySec = candidate.recoveryTime === null ? null : candidate.recoveryTime - candidate.time;
+    events.push({
+      type: candidate.type,
+      time: candidate.time,
+      prevTime: candidate.prevTime,
+      from: candidate.from,
+      to: candidate.to,
+      delta: candidate.delta,
+      pct: candidate.pct,
+      base: candidate.base,
+      recoveryTime: candidate.recoveryTime,
+      recoverySec,
+      recovered: recoverySec !== null,
+      isNew: isEventNew(candidate.time),
+    });
+  });
+
+  const gapJumps = [];
+  gaps.forEach((gap) => {
+    if (gap.prev.v >= 10 && Math.abs((gap.cur.v - gap.prev.v) / gap.prev.v) >= 0.25) {
+      gapJumps.push({
+        from: gap.prev.v,
+        to: gap.cur.v,
+        fromTime: gap.prev.t,
+        toTime: gap.cur.t,
+        dt: gap.dt,
+        pct: Math.abs(((gap.cur.v - gap.prev.v) / gap.prev.v) * 100),
+        signedPct: ((gap.cur.v - gap.prev.v) / gap.prev.v) * 100,
+        isNew: isEventNew(gap.cur.t),
+      });
+    }
+  });
+
+  return {
+    pts: points,
+    n,
+    pairs,
+    E: expectedInterval,
+    validSec,
+    coverage,
+    gapCount,
+    longestGapSec,
+    sinceTs,
+    lastTs,
+    first,
+    latest,
+    mean,
+    median,
+    min,
+    max,
+    minTs,
+    maxTs,
+    delta,
+    deltaPct,
+    pct,
+    drawdownPct,
+    rate,
+    flatRate,
+    vol,
+    ups,
+    downs,
+    flips,
+    flipRate,
+    er,
+    events,
+    latestEvent: events.length ? events[events.length - 1] : null,
+    gapJumps,
+    latestGapJump: gapJumps.length ? gapJumps[gapJumps.length - 1] : null,
+    validPairs,
+    gaps,
+  };
+}
+
+function analyzeAvailabilityTimeline(timelineItems, samplingIntervalSeconds, options = {}) {
   const TEN_MINUTES = 10 * 60;
   const ONE_HOUR = 60 * 60;
   const THREE_DAYS = 3 * 24 * 60 * 60;
+  const items = (Array.isArray(timelineItems) ? timelineItems : [])
+    .map((item) => ({
+      timestamp: Number(item?.timestamp) || 0,
+      availability: item?.availability ? 1 : 0,
+    }))
+    .filter((item) => item.timestamp > 0)
+    .sort((left, right) => left.timestamp - right.timestamp);
   const interval =
     Number.isFinite(samplingIntervalSeconds) && samplingIntervalSeconds > 0 ? samplingIntervalSeconds : 0;
+  const gapLimit =
+    Number.isFinite(options?.gapThresholdSeconds) && options.gapThresholdSeconds > 0
+      ? options.gapThresholdSeconds
+      : Math.max(interval * 3, interval || 60);
+  const latestGlobalTs = Number(options?.latestSnapshotTimestamp) || 0;
+  const timelineCount = items.length;
 
-  if (!timelineItems?.length || !interval) {
+  if (!timelineCount || !interval) {
     return {
       status: "N/A",
       uptimePercent: 0,
+      onlineCount: 0,
+      timelineCount,
       offlineSecondsTotal: 0,
       currentOffSeconds: 0,
       restartCount: 0,
       maintenanceCount: 0,
       outageCount: 0,
+      offlineEventCount: 0,
       migrationFlag: false,
       lastSeenTimestamp: 0,
+      interval,
     };
   }
 
-  const onlineCount = timelineItems.reduce((sum, item) => sum + (item.availability ? 1 : 0), 0);
-  const uptimePercent = (onlineCount / timelineItems.length) * 100;
+  const onlineCount = items.reduce((sum, item) => sum + (item.availability ? 1 : 0), 0);
+  const uptimePercent = (onlineCount / timelineCount) * 100;
 
   let offlineSecondsTotal = 0;
+  let currentOffSeconds = 0;
   let restartCount = 0;
   let maintenanceCount = 0;
   let outageCount = 0;
-
-  let currentOffSeconds = 0;
+  let offlineEventCount = 0;
   let lastSeenTimestamp = 0;
-  let offlineRun = 0;
+  let runSeconds = 0;
+  let runActive = false;
 
-  for (let index = 0; index < timelineItems.length; index += 1) {
-    const item = timelineItems[index];
+  const closeRun = () => {
+    if (!runActive) {
+      return;
+    }
+    // Getaran yang lebih pendek dari resolusi data tidak diklaim sebagai gangguan.
+    if (runSeconds >= interval) {
+      offlineEventCount += 1;
+      if (runSeconds <= TEN_MINUTES) {
+        restartCount += 1;
+      } else if (runSeconds <= ONE_HOUR) {
+        maintenanceCount += 1;
+      } else {
+        outageCount += 1;
+      }
+    }
+    runActive = false;
+    runSeconds = 0;
+  };
+
+  for (let index = 0; index < timelineCount; index += 1) {
+    const item = items[index];
     if (item.availability) {
       lastSeenTimestamp = item.timestamp;
-      if (offlineRun > 0) {
-        const downtime = offlineRun * interval;
-        offlineSecondsTotal += downtime;
-        if (downtime <= TEN_MINUTES) {
-          restartCount += 1;
-        } else if (downtime <= ONE_HOUR) {
-          maintenanceCount += 1;
-        } else {
-          outageCount += 1;
-        }
-        offlineRun = 0;
+      closeRun();
+      continue;
+    }
+
+    let contribution = 0;
+    if (index > 0) {
+      const dt = item.timestamp - items[index - 1].timestamp;
+      if (Number.isFinite(dt) && dt > 0) {
+        contribution = Math.min(dt, gapLimit);
       }
+    } else if (timelineCount > 1) {
+      const nextDt = items[1].timestamp - item.timestamp;
+      contribution = Number.isFinite(nextDt) && nextDt > 0 ? Math.min(nextDt, gapLimit) : interval;
     } else {
-      offlineRun += 1;
+      contribution = interval;
     }
+    offlineSecondsTotal += contribution;
+    runSeconds += contribution;
+    runActive = true;
   }
 
-  if (offlineRun > 0) {
-    const downtime = offlineRun * interval;
-    offlineSecondsTotal += downtime;
-    currentOffSeconds = downtime;
-    if (downtime <= TEN_MINUTES) {
-      restartCount += 1;
-    } else if (downtime <= ONE_HOUR) {
-      maintenanceCount += 1;
-    } else {
-      outageCount += 1;
+  const lastItem = items[timelineCount - 1];
+  const lastItemTs = lastItem.timestamp;
+  // Status "sekarang" selalu dibandingkan dengan snapshot global terbaru.
+  const missingTailSec =
+    latestGlobalTs > lastItemTs ? Math.min(latestGlobalTs - lastItemTs, gapLimit) : 0;
+  const offlineAtLatest = !lastItem.availability || missingTailSec > 0;
+
+  if (offlineAtLatest) {
+    if (missingTailSec > 0) {
+      offlineSecondsTotal += missingTailSec;
+      if (lastItem.availability) {
+        runSeconds = missingTailSec;
+        runActive = true;
+      } else {
+        runSeconds += missingTailSec;
+      }
     }
+    currentOffSeconds = runSeconds;
+    if (currentOffSeconds <= 0) {
+      currentOffSeconds = interval;
+      offlineSecondsTotal += interval;
+      runSeconds += interval;
+    }
+    closeRun();
+  } else {
+    currentOffSeconds = 0;
   }
 
-  const latest = timelineItems[timelineItems.length - 1];
-  const status = latest.availability ? "ONLINE" : `OFFLINE ${formatDuration(currentOffSeconds)}`;
-  const migrationFlag = !latest.availability && currentOffSeconds >= THREE_DAYS;
+  if (!lastSeenTimestamp) {
+    lastSeenTimestamp = items[0].timestamp;
+  }
 
   return {
-    status,
+    status: offlineAtLatest ? "OFFLINE" : "ONLINE",
     uptimePercent,
+    onlineCount,
+    timelineCount,
     offlineSecondsTotal,
     currentOffSeconds,
     restartCount,
     maintenanceCount,
     outageCount,
-    migrationFlag,
+    offlineEventCount,
+    migrationFlag: offlineAtLatest && currentOffSeconds >= THREE_DAYS,
     lastSeenTimestamp,
+    interval,
   };
 }
 
-function getPeakWindowLabel(items) {
-  if (!items.length) {
-    return "N/A";
+function computePeakStats(points, rangeKey, metrics = null) {
+  const values = (points || []).map((point) => Number(point.v)).filter((value) => Number.isFinite(value));
+  const empty = {
+    branch: "na",
+    window: null,
+    hh: null,
+    winAvg: null,
+    lift: null,
+    days: 0,
+    hit: 0,
+    valid: false,
+  };
+  if (!values.length || rangeKey === "10m" || rangeKey === "1h") {
+    return empty;
   }
 
-  const buckets = new Map();
-  items.forEach((item) => {
-    const parts = getDateParts(item.timestamp);
+  const hourBuckets = Array.from({ length: 24 }, () => []);
+  const dayBuckets = new Map();
+  (points || []).forEach((point) => {
+    if (!Number.isFinite(point.t) || !Number.isFinite(point.v)) {
+      return;
+    }
+    const parts = getDateParts(point.t);
     const hour = Number(parts.hour);
     if (!Number.isFinite(hour)) {
       return;
     }
-
-    if (!buckets.has(hour)) {
-      buckets.set(hour, []);
+    hourBuckets[hour].push(point.v);
+    const dayKey = `${parts.year}-${parts.month}-${parts.day}`;
+    if (!dayBuckets.has(dayKey)) {
+      dayBuckets.set(dayKey, []);
     }
-
-    const bucketValue = item.onlinePlayers ?? item.issg ?? 0;
-    buckets.get(hour).push(bucketValue);
+    dayBuckets.get(dayKey).push({ hour, value: point.v });
   });
 
-  let bestHour = null;
-  let bestScore = -Infinity;
-  buckets.forEach((values, hour) => {
-    const average = values.reduce((sum, value) => sum + value, 0) / values.length;
-    if (average > bestScore) {
-      bestScore = average;
-      bestHour = hour;
-    }
-  });
-
-  if (bestHour === null) {
-    return "N/A";
+  const filledHours = hourBuckets.filter((bucket) => bucket.length > 0).length;
+  if (filledHours < 4) {
+    return empty;
   }
 
-  const start = String(bestHour).padStart(2, "0");
-  const end = String((bestHour + 2) % 24).padStart(2, "0");
-  return `${start}.00-${end}.00 WIB`;
+  const windowValues = (sourceBuckets, startHour) => {
+    const current = sourceBuckets[startHour] || [];
+    const next = sourceBuckets[(startHour + 1) % 24] || [];
+    return current.concat(next);
+  };
+  const findBestHour = (sourceBuckets, minimumPoints) => {
+    let bestHour = null;
+    let bestAverage = -Infinity;
+    for (let hour = 0; hour < 24; hour += 1) {
+      const window = windowValues(sourceBuckets, hour);
+      if (window.length < minimumPoints) {
+        continue;
+      }
+      const average = window.reduce((sum, value) => sum + value, 0) / window.length;
+      if (average > bestAverage + 1e-12) {
+        bestAverage = average;
+        bestHour = hour;
+      }
+    }
+    return bestHour === null ? null : { hour: bestHour, average: bestAverage };
+  };
+
+  const expectedInterval = EXPECTED_INTERVAL_SECONDS[rangeKey] || metrics?.E || 0;
+  const coarseResolution = expectedInterval > 2 * 60 * 60;
+  const best = findBestHour(hourBuckets, coarseResolution ? 1 : 4);
+  if (!best) {
+    return empty;
+  }
+
+  const mean = metrics?.mean ?? values.reduce((sum, value) => sum + value, 0) / values.length;
+  const winAvg = best.average;
+  const lift = mean > 0 ? ((winAvg / mean) - 1) * 100 : 0;
+
+  let days = 0;
+  let hit = 0;
+  dayBuckets.forEach((entries) => {
+    if (entries.length < 6) {
+      return;
+    }
+    days += 1;
+    const buckets = Array.from({ length: 24 }, () => []);
+    entries.forEach((entry) => buckets[entry.hour].push(entry.value));
+    const dailyBest = findBestHour(buckets, 1);
+    if (dailyBest) {
+      const rawDistance = Math.abs(dailyBest.hour - best.hour);
+      const circularDistance = Math.min(rawDistance, 24 - rawDistance);
+      if (circularDistance <= 2) {
+        hit += 1;
+      }
+    }
+  });
+
+  const pad = (hour) => String(hour).padStart(2, "0");
+  const window = `${pad(best.hour)}.00-${pad((best.hour + 2) % 24)}.00`;
+  const cov = metrics?.coverage ?? 0;
+  let branch = "tunggal";
+  if (coarseResolution) {
+    branch = "kasar";
+  } else if (cov < 60) {
+    branch = "sementara";
+  } else if (lift < 15) {
+    branch = "datar";
+  } else if (days >= 3 && hit / days >= 0.7) {
+    branch = "konsisten";
+  } else if (days >= 3 && hit / days < 0.4) {
+    branch = "berpindah";
+  }
+
+  return {
+    branch,
+    window,
+    hh: `${pad(best.hour)}.00`,
+    winAvg,
+    lift,
+    days,
+    hit,
+    valid: branch !== "na" && branch !== "kasar",
+  };
 }
 
-function analyzeAvailability(entries, latestTimestamp, samplingIntervalSeconds) {
-  const TEN_MINUTES = 10 * 60;
-  const ONE_HOUR = 60 * 60;
-  const THREE_DAYS = 3 * 24 * 60 * 60;
-  const interval = Number.isFinite(samplingIntervalSeconds) && samplingIntervalSeconds > 0 ? samplingIntervalSeconds : 0;
+function buildInsightSeries(selectedSeries, rangeKey) {
+  const rangeLabel = getInsightRangeLabel(rangeKey);
+  const unit = selectedSeries.type === "issg" ? "total pemain" : "pemain";
+  let rawItems = [];
+  let points = [];
 
-  if (!entries?.length || !Number.isFinite(latestTimestamp) || latestTimestamp <= 0) {
+  if (selectedSeries.type === "issg") {
+    rawItems = selectedSeries.items || filterByRange(state.snapshots, rangeKey);
+    points = rawItems
+      .map((item) => ({
+        t: Number(item.timestamp),
+        v: Number(item.issg ?? item.totalPlayers),
+        cap: 0,
+      }))
+      .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v));
+  } else {
+    rawItems = selectedSeries.items || [];
+    const populationItems = getPopulationEntries(rawItems).entries;
+    points = populationItems
+      .map((entry) => ({
+        t: Number(entry.timestamp),
+        v: Number(entry.onlinePlayers),
+        cap: Math.max(0, Number(entry.maxplayers) || 0),
+      }))
+      .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v));
+  }
+
+  const metrics = computeSeriesMetrics(points, rangeKey);
+  const subject =
+    selectedSeries.type === "issg"
+      ? "Dunia SA-MP"
+      : truncateText(selectedSeries.label || selectedSeries.id || "Server", 32);
+
+  return {
+    rangeKey,
+    rangeLabel,
+    unit,
+    subject,
+    rawItems,
+    points,
+    metrics,
+  };
+}
+
+function fillTemplate(template, data) {
+  if (typeof template !== "string") {
+    return null;
+  }
+  let missing = false;
+  const filled = template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+    const value = data ? data[key] : undefined;
+    if (value === undefined || value === null || value === "") {
+      missing = true;
+      return match;
+    }
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      missing = true;
+      return match;
+    }
+    return String(value);
+  });
+  if (missing) {
+    return null;
+  }
+  if (/[{}]/.test(filled)) {
+    return null;
+  }
+  if (/(^|[^A-Za-z])(NaN|undefined|Infinity)([^A-Za-z]|$)/.test(filled)) {
+    return null;
+  }
+  return filled;
+}
+
+function pickVariant(seed, variants, data) {
+  const valid = (variants || [])
+    .map((template) => fillTemplate(template, data))
+    .filter((text) => text !== null);
+  if (!valid.length) {
+    return "Data belum cukup.";
+  }
+  return valid[fnv1a(seed) % valid.length];
+}
+
+function getSeriesCommonData(ctx) {
+  const metrics = ctx.metrics;
+  const rangeSeconds = getRangeSeconds(ctx.rangeKey);
+  const spanSeconds = rangeSeconds ?? Math.max(0, metrics.lastTs - metrics.sinceTs);
+  return {
+    range: ctx.rangeLabel,
+    unit: ctx.unit,
+    subject: ctx.subject,
+    n: fmtInt(metrics.n),
+    cov: fmtDec1(metrics.coverage),
+    gaps: fmtInt(metrics.gapCount),
+    gap: formatDuration(metrics.longestGapSec),
+    hours: fmtDec1(metrics.validSec / 3600),
+    rangeHours: fmtDec1(spanSeconds / 3600),
+    since: fmtWibShort(metrics.sinceTs),
+    latest: metrics.n ? fmtInt(metrics.latest) : undefined,
+    first: metrics.n ? fmtInt(metrics.first) : undefined,
+  };
+}
+
+function classifyQuality(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  let branch = "baik";
+  let tone = "up";
+  if (metrics.n === 0) {
+    branch = "kosong";
+    tone = "tie";
+  } else if (metrics.n === 1) {
+    branch = "satu";
+    tone = "tie";
+  } else {
+    const rangeSeconds = getRangeSeconds(ctx.rangeKey);
+    const rangeStart = rangeSeconds !== null ? metrics.lastTs - rangeSeconds : metrics.sinceTs;
+    const isMuda =
+      rangeSeconds !== null &&
+      metrics.coverage < 70 &&
+      metrics.sinceTs > rangeStart + rangeSeconds * 0.1;
+    if (isMuda) {
+      branch = "muda";
+      tone = "tie";
+    } else if (metrics.coverage < 30) {
+      branch = "tipis";
+      tone = "tie";
+    } else if (metrics.coverage < 70) {
+      branch = "bolong";
+      tone = "tie";
+    }
+  }
+  return {
+    branch,
+    tone,
+    value: `${fmtDec1(metrics.coverage)}% | ${fmtInt(metrics.n)} sampel`,
+    data: common,
+  };
+}
+
+function classifyAvailability(ctx) {
+  const availability = ctx.availability;
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  if (!availability || availability.timelineCount < 2) {
     return {
-      currentOffSeconds: 0,
-      lastSeenTimestamp: 0,
-      restartCount: 0,
-      updateCount: 0,
-      longOffCount: 0,
-      migrationFlag: false,
-      notes: "Belum cukup data untuk analisis availability.",
+      branch: "na",
+      tone: "neutral",
+      value: availability
+        ? `${availability.status} | Uptime ${fmtDec1(availability.uptimePercent)}%`
+        : "—",
+      data: {
+        ...common,
+        tlN: fmtInt(availability?.timelineCount || 0),
+      },
     };
   }
 
-  const lastSeenTimestamp = Number(entries[entries.length - 1].timestamp) || 0;
-  const currentOffSeconds = Math.max(0, latestTimestamp - lastSeenTimestamp);
+  const offlineNow = availability.status === "OFFLINE";
+  let branch = "penuh_parsial";
+  let tone = "neutral";
+  if (availability.migrationFlag) {
+    branch = "migrasi";
+    tone = "down";
+  } else if (offlineNow && availability.currentOffSeconds > 60 * 60) {
+    branch = "off_lama";
+    tone = "down";
+  } else if (offlineNow) {
+    branch = "off_baru";
+    tone = "down";
+  } else if (availability.onlineCount < availability.timelineCount) {
+    branch = "pernah_off";
+    tone = availability.uptimePercent >= 95 ? "tie" : "down";
+  } else if (metrics.coverage >= 70) {
+    branch = "penuh";
+    tone = "up";
+  }
 
-  let restartCount = 0;
-  let updateCount = 0;
-  let longOffCount = 0;
+  return {
+    branch,
+    tone,
+    value: `${availability.status} | Uptime ${fmtDec1(availability.uptimePercent)}%`,
+    data: {
+      ...common,
+      off: formatDuration(availability.offlineSecondsTotal),
+      offNow: formatDuration(availability.currentOffSeconds),
+      onN: fmtInt(availability.onlineCount),
+      tlN: fmtInt(availability.timelineCount),
+      offCount: fmtInt(availability.offlineEventCount),
+      res: formatDuration(availability.interval),
+      lastSeen: fmtWibShort(availability.lastSeenTimestamp),
+    },
+  };
+}
 
-  for (let index = 1; index < entries.length; index += 1) {
-    const previous = Number(entries[index - 1].timestamp) || 0;
-    const current = Number(entries[index].timestamp) || 0;
-    const gap = current - previous;
-    if (!Number.isFinite(gap) || gap <= 0) {
-      continue;
-    }
+function classifyPosition(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const data = {
+    ...common,
+    pct: fmtDec1(metrics.pct),
+    abovePeak: fmtInt(Math.max(0, metrics.max - metrics.latest)),
+    vsMed:
+      metrics.median > 0
+        ? fmtDec1(Math.abs(((metrics.latest - metrics.median) / metrics.median) * 100))
+        : undefined,
+    median: fmtInt(metrics.median),
+    min: Number.isFinite(metrics.min) ? fmtInt(metrics.min) : undefined,
+    max: Number.isFinite(metrics.max) ? fmtInt(metrics.max) : undefined,
+    maxTime: fmtWibShort(metrics.maxTs),
+    drawdownPct: fmtDec1(metrics.drawdownPct),
+  };
 
-    // Approximate downtime beyond expected sampling interval.
-    const downtime = Math.max(0, interval ? gap - interval : gap);
-    if (downtime <= 0) {
-      continue;
-    }
+  let branch = "bawah";
+  let tone = "tie";
+  if (metrics.n < 4) {
+    branch = "na";
+    tone = "neutral";
+  } else if (metrics.max === metrics.min) {
+    branch = "datar";
+    tone = "neutral";
+  } else if (metrics.latest >= 0.97 * metrics.max) {
+    branch = "puncak";
+    tone = "up";
+  } else if (metrics.pct >= 70) {
+    branch = "atas";
+    tone = "up";
+  } else if (metrics.pct >= 30) {
+    branch = "tengah";
+    tone = "neutral";
+  } else if (metrics.latest <= 1.03 * metrics.min) {
+    branch = "lantai";
+    tone = "down";
+  }
 
-    if (downtime <= TEN_MINUTES) {
-      restartCount += 1;
-    } else if (downtime <= ONE_HOUR) {
-      updateCount += 1;
+  return {
+    branch,
+    tone,
+    value: metrics.n ? `${fmtInt(metrics.latest)} | P${fmtDec1(metrics.pct)}` : "—",
+    data,
+  };
+}
+
+function classifyMomentum(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const hasRate = metrics.rate !== null && Number.isFinite(metrics.rate);
+  const data = {
+    ...common,
+    delta: fmtSignedInt(metrics.delta),
+    deltaPct: metrics.deltaPct === null ? undefined : fmtSignedPct(metrics.deltaPct),
+    rate: hasRate ? fmtDec1(metrics.rate) : undefined,
+  };
+
+  let branch = "turun";
+  let tone = "down";
+  if (metrics.n < 2) {
+    branch = "na";
+    tone = "neutral";
+  } else if (metrics.deltaPct === null) {
+    branch = "dari_kecil";
+    tone = "neutral";
+  } else if (metrics.deltaPct >= 10) {
+    if (hasRate && metrics.rate > metrics.flatRate) {
+      branch = "naik_lanjut";
+      tone = "up";
     } else {
-      longOffCount += 1;
+      branch = "naik_tertahan";
+      tone = "tie";
+    }
+  } else if (metrics.deltaPct >= 2) {
+    branch = "naik_tipis";
+    tone = "up";
+  } else if (metrics.deltaPct > -2) {
+    branch = "datar";
+    tone = "neutral";
+  } else if (metrics.deltaPct > -10) {
+    branch = "turun_tipis";
+    tone = "neutral";
+  } else if (hasRate && metrics.rate > metrics.flatRate) {
+    branch = "turun_balik";
+    tone = "tie";
+  }
+
+  let value = "—";
+  if (metrics.n >= 2) {
+    if (metrics.deltaPct === null) {
+      value = `${fmtSignedInt(metrics.delta)} ${ctx.unit}`;
+    } else {
+      const deltaText = fmtSignedPct(metrics.deltaPct);
+      value = hasRate ? `${deltaText} | ${fmtDec1(metrics.rate)}/jam` : deltaText;
     }
   }
 
-  const migrationFlag = currentOffSeconds >= THREE_DAYS;
+  return { branch, tone, value, data };
+}
+
+function classifyAlert(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const data = {
+    ...common,
+    pairs: fmtInt(metrics.pairs),
+    events: fmtInt(metrics.events.length),
+  };
+
+  if (metrics.pairs < 3) {
+    return { branch: "na", tone: "neutral", value: "—", data };
+  }
+
+  const event = metrics.latestEvent;
+  if (event) {
+    data.evFrom = fmtInt(event.from);
+    data.evTo = fmtInt(event.to);
+    data.evPct = event.pct === null ? undefined : `${fmtDec1(event.pct)}%`;
+    data.evTime = fmtWibTime(event.time);
+    data.ago = formatDuration(Math.max(0, metrics.lastTs - event.time));
+    data.recovery = event.recovered ? formatDuration(event.recoverySec) : undefined;
+    let branch = "lama";
+    let tone = "neutral";
+    if (event.recovered) {
+      branch = event.type === "drop" ? "drop_pulih" : "spike_reda";
+      tone = event.type === "drop" ? "up" : "neutral";
+    } else if (event.isNew) {
+      branch = event.type === "drop" ? "drop_aktif" : "spike_aktif";
+      tone = event.type === "drop" ? "down" : "up";
+    }
+    return {
+      branch,
+      tone,
+      value: event.pct === null ? "—" : `${fmtDec1(event.pct)}%`,
+      data,
+    };
+  }
+
+  const gapJump = metrics.latestGapJump;
+  if (gapJump) {
+    return {
+      branch: "lompatan_gap",
+      tone: "tie",
+      value: `${fmtDec1(gapJump.pct)}%`,
+      data: {
+        ...data,
+        gapFrom: fmtInt(gapJump.from),
+        gapTo: fmtInt(gapJump.to),
+        gapDur: formatDuration(gapJump.dt),
+        gapPct: `${fmtDec1(gapJump.pct)}%`,
+      },
+    };
+  }
+
+  return { branch: "tenang", tone: "neutral", value: "Tenang", data };
+}
+
+function classifyAverage(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  let branch = "seimbang";
+  let tone = "neutral";
+  if (metrics.n < 3) {
+    branch = "na";
+  } else if (metrics.mean < 0.9 * metrics.median) {
+    branch = "terseret";
+  } else if (metrics.mean > 1.1 * metrics.median) {
+    branch = "terangkat";
+    tone = "tie";
+  }
   return {
-    currentOffSeconds,
-    lastSeenTimestamp,
-    restartCount,
-    updateCount,
-    longOffCount,
-    migrationFlag,
-    notes: "",
+    branch,
+    tone,
+    value: metrics.n ? fmtInt(metrics.mean) : "—",
+    data: {
+      ...common,
+      mean: metrics.n ? fmtInt(metrics.mean) : undefined,
+      median: metrics.n ? fmtInt(metrics.median) : undefined,
+    },
   };
 }
 
-function getAlertInsight(deltaPercent) {
-  if (deltaPercent <= -25) {
-    return {
-      title: "Drop Alert (Alarm Turun)",
-      value: `${formatSignedPercent(deltaPercent)}`,
-      detail: "Penurunan tajam terdeteksi. Cek kemungkinan restart, event selesai, atau churn mendadak.",
-      tone: "down",
-    };
+function classifyHigh(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  let near = 0;
+  if (metrics.n && Number.isFinite(metrics.max)) {
+    const threshold = 0.95 * metrics.max;
+    near = metrics.pts.filter((point) => point.v >= threshold).length;
+  }
+  const data = {
+    ...common,
+    max: metrics.n ? fmtInt(metrics.max) : undefined,
+    maxTime: fmtWibShort(metrics.maxTs),
+    near: fmtInt(near),
+    drawdownPct: fmtDec1(metrics.drawdownPct),
+    abovePeak: fmtInt(Math.max(0, metrics.max - metrics.latest)),
+  };
+
+  let branch = "lewat";
+  let tone = "neutral";
+  if (metrics.n < 3) {
+    branch = "na";
+  } else if (metrics.latest === metrics.max) {
+    branch = "kini";
+    tone = "up";
+  } else if (near >= 4 && near >= 0.15 * metrics.n) {
+    branch = "dataran";
+    tone = "up";
+  } else if (near <= 2) {
+    branch = "tajam";
+  }
+  return { branch, tone, value: metrics.n ? fmtInt(metrics.max) : "—", data };
+}
+
+function classifyLow(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const ratio = metrics.min > 0 ? metrics.max / metrics.min : null;
+  const data = {
+    ...common,
+    min: metrics.n ? fmtInt(metrics.min) : undefined,
+    minTime: fmtWibShort(metrics.minTs),
+    minHour: fmtWibHour(metrics.minTs),
+    max: metrics.n ? fmtInt(metrics.max) : undefined,
+    ratio: ratio === null ? undefined : fmtDec1(ratio),
+  };
+
+  let branch = "kokoh";
+  let tone = "up";
+  if (metrics.n < 3) {
+    branch = "na";
+    tone = "neutral";
+  } else if (metrics.min === 0) {
+    branch = "nol";
+    tone = "tie";
+  } else if (metrics.latest === metrics.min) {
+    branch = "kini";
+    tone = "down";
+  } else if (ratio >= 3) {
+    branch = "lebar";
+    tone = "neutral";
+  } else if (ratio >= 1.5) {
+    branch = "sedang";
+    tone = "neutral";
+  }
+  return { branch, tone, value: metrics.n ? fmtInt(metrics.min) : "—", data };
+}
+
+function classifyPeak(ctx) {
+  const peak = ctx.peakStats || { branch: "na", valid: false };
+  const common = getSeriesCommonData(ctx);
+  const branch = peak.branch;
+  const toneMap = {
+    na: "neutral",
+    kasar: "neutral",
+    sementara: "tie",
+    datar: "neutral",
+    konsisten: "up",
+    berpindah: "tie",
+    tunggal: "neutral",
+  };
+  const data = { ...common };
+  let value = "—";
+  if (peak.window) {
+    data.window = branch === "kasar" ? peak.hh : peak.window;
+    data.hh = peak.hh;
+    data.winAvg = fmtInt(peak.winAvg);
+    data.lift = fmtDec1(Math.max(0, peak.lift));
+    data.days = fmtInt(peak.days);
+    data.hit = fmtInt(peak.hit);
+    value = branch === "kasar" ? `sekitar ${peak.hh} WIB` : `${peak.window} WIB`;
+  }
+  return { branch, tone: toneMap[branch] || "neutral", value, data };
+}
+
+function classifyVolatility(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const key = `${ctx.seriesId}|${ctx.rangeKey}|volatility`;
+  if (metrics.pairs < 8 || metrics.vol === null) {
+    return { branch: "na", tone: "neutral", value: "—", data: common };
   }
 
-  if (deltaPercent >= 25) {
-    return {
-      title: "Spike Alert (Alarm Lonjakan)",
-      value: `${formatSignedPercent(deltaPercent)}`,
-      detail: "Lonjakan cepat terdeteksi. Bisa jadi efek promo, event, atau serbuan komunitas.",
-      tone: "up",
-    };
+  const vol = metrics.vol;
+  const previous = VOLATILITY_HYSTERESIS.get(key) || null;
+  let branch;
+  if (!previous) {
+    branch = vol < 3 ? "rendah" : vol < 8 ? "sedang" : "tinggi";
+  } else if (previous === "rendah") {
+    branch = vol > 8.8 ? "tinggi" : vol > 3.3 ? "sedang" : "rendah";
+  } else if (previous === "sedang") {
+    branch = vol < 2.7 ? "rendah" : vol > 8.8 ? "tinggi" : "sedang";
+  } else {
+    branch = vol < 7.2 ? (vol < 2.7 ? "rendah" : "sedang") : "tinggi";
+  }
+  VOLATILITY_HYSTERESIS.set(key, branch);
+
+  const labels = { rendah: "Rendah", sedang: "Sedang", tinggi: "Tinggi" };
+  const tones = { rendah: "up", sedang: "neutral", tinggi: "tie" };
+  const label = labels[branch];
+  const typical = Math.round((vol * metrics.median) / 100);
+  return {
+    branch,
+    tone: tones[branch],
+    value: `${fmtDec1(vol)}% / 15 mnt | ${label}`,
+    data: {
+      ...common,
+      vol: fmtDec1(vol),
+      label,
+      labelLower: label.toLowerCase(),
+      typical: fmtInt(typical),
+    },
+  };
+}
+
+function classifyDirection(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const data = {
+    ...common,
+    ups: fmtInt(metrics.ups),
+    downs: fmtInt(metrics.downs),
+    pairs: fmtInt(metrics.pairs),
+    flips: fmtInt(metrics.flips),
+    delta: fmtSignedInt(metrics.delta),
+  };
+
+  let branch = "campuran";
+  let tone = "neutral";
+  if (metrics.pairs < 6) {
+    branch = "na";
+  } else if (metrics.ups + metrics.downs === 0) {
+    branch = "diam";
+  } else if (metrics.er >= 0.6) {
+    branch = "searah_naik";
+    tone = "up";
+  } else if (metrics.er <= -0.6) {
+    branch = "searah_turun";
+    tone = "down";
+  } else if (Math.abs(metrics.er) < 0.25 && metrics.flipRate >= 0.5) {
+    branch = "zigzag";
+    tone = "tie";
+  }
+
+  const oppositeWithGap =
+    metrics.gapCount > 0 &&
+    ((metrics.delta > 0 && metrics.er < 0) || (metrics.delta < 0 && metrics.er > 0));
+
+  return {
+    branch,
+    tone,
+    value: `${fmtInt(metrics.ups)} naik / ${fmtInt(metrics.downs)} turun`,
+    data,
+    useOverride: oppositeWithGap,
+  };
+}
+
+function classifyCapacity(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const latestPoint = metrics.n ? metrics.pts[metrics.n - 1] : null;
+  const cap = latestPoint ? Math.max(0, latestPoint.cap || 0) : 0;
+  const latest = metrics.n ? metrics.latest : 0;
+  const occ = cap > 0 ? (latest / cap) * 100 : 0;
+  let peakOcc = 0;
+  metrics.pts.forEach((point) => {
+    if (point.cap > 0) {
+      peakOcc = Math.max(peakOcc, (point.v / point.cap) * 100);
+    }
+  });
+
+  const data = {
+    ...common,
+    latest: metrics.n ? fmtInt(latest) : undefined,
+    cap: fmtInt(cap),
+    occ: fmtDec1(occ),
+    free: fmtInt(Math.max(0, cap - latest)),
+    peakOcc: fmtDec1(peakOcc),
+  };
+
+  let branch = "sepi";
+  let tone = "neutral";
+  if (cap <= 0) {
+    branch = "na";
+  } else if (latest > cap) {
+    branch = "anomali";
+    tone = "tie";
+  } else if (occ >= 95) {
+    branch = "penuh";
+    tone = "tie";
+  } else if (occ >= 85) {
+    branch = "hampir";
+    tone = "tie";
+  } else if (occ >= 50) {
+    branch = "sehat";
+    tone = "up";
+  } else if (peakOcc >= 90) {
+    branch = "pernah_penuh";
+    tone = "neutral";
+  } else if (occ >= 20) {
+    branch = "longgar";
+    tone = "neutral";
   }
 
   return {
-    title: "Flow Alert (Arus Pemain)",
-    value: `${formatSignedPercent(deltaPercent)}`,
-    detail: "Belum ada perubahan ekstrem. Traffic masih berada di zona normal.",
-    tone: "neutral",
+    branch,
+    tone,
+    value: metrics.n ? `${fmtInt(latest)}/${fmtInt(cap)} | ${fmtDec1(occ)}%` : "—",
+    data,
+    occValue: occ,
   };
+}
+
+function classifyShare(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const snapshotMap = ctx.snapshotMap;
+  const firstPoint = metrics.n ? metrics.pts[0] : null;
+  const lastPoint = metrics.n ? metrics.pts[metrics.n - 1] : null;
+  const issgAt = (timestamp) => {
+    const snapshot = snapshotMap.get(timestamp);
+    const total = Number(snapshot?.issg ?? snapshot?.totalPlayers);
+    return Number.isFinite(total) && total > 0 ? total : null;
+  };
+  const issgFirst = firstPoint ? issgAt(firstPoint.t) : null;
+  const issgLast = lastPoint ? issgAt(lastPoint.t) : null;
+  const share0 = issgFirst !== null && firstPoint ? (firstPoint.v / issgFirst) * 100 : null;
+  const share = issgLast !== null && lastPoint ? (lastPoint.v / issgLast) * 100 : null;
+
+  let rank = null;
+  let total = 0;
+  if (ctx.latestSnapshot) {
+    const sorted = (ctx.latestSnapshot.entries || [])
+      .slice()
+      .sort((left, right) => {
+        const playerDiff = Number(right.onlinePlayers || 0) - Number(left.onlinePlayers || 0);
+        if (playerDiff !== 0) {
+          return playerDiff;
+        }
+        return `${left.ip}:${left.port}`.localeCompare(`${right.ip}:${right.port}`);
+      });
+    total = sorted.length;
+    const index = sorted.findIndex((entry) => `${entry.ip}:${entry.port}` === ctx.seriesId);
+    rank = index >= 0 ? index + 1 : null;
+  }
+
+  const srvPct = metrics.deltaPct;
+  const restFirst = issgFirst !== null && firstPoint ? issgFirst - firstPoint.v : null;
+  const restLast = issgLast !== null && lastPoint ? issgLast - lastPoint.v : null;
+  const restPct =
+    restFirst !== null && restLast !== null && restFirst >= 10
+      ? ((restLast - restFirst) / restFirst) * 100
+      : null;
+
+  const data = {
+    ...common,
+    share: share === null ? undefined : fmtDec1(share),
+    share0: share0 === null ? undefined : fmtDec1(share0),
+    rank: rank === null ? undefined : fmtInt(rank),
+    total: total ? fmtInt(total) : undefined,
+    srvPct: srvPct === null ? undefined : fmtSignedPct(srvPct),
+    restPct: restPct === null ? undefined : fmtSignedPct(restPct),
+  };
+
+  let branch = "stabil";
+  let tone = "neutral";
+  if (
+    metrics.n < 2 ||
+    share === null ||
+    share0 === null ||
+    srvPct === null ||
+    restPct === null
+  ) {
+    branch = "na";
+  } else {
+    const dShare = share - share0;
+    data.dShare = fmtDec1(Math.abs(dShare));
+    if (dShare >= 1 && srvPct > 0) {
+      branch = "menang";
+      tone = "up";
+    } else if (dShare <= -1 && srvPct > 0) {
+      branch = "kalah_cepat";
+      tone = "tie";
+    } else if (dShare >= 1 && srvPct <= 0) {
+      branch = "tahan";
+      tone = "up";
+    } else if (dShare <= -1) {
+      branch = "kalah";
+      tone = "down";
+    }
+  }
+
+  return {
+    branch,
+    tone,
+    value: share === null ? "—" : `${fmtDec1(share)}% | #${rank === null ? "—" : fmtInt(rank)}`,
+    data,
+  };
+}
+
+function classifyDrivers(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const snapshots = ctx.rangeSnapshots || [];
+  if (metrics.n < 2 || snapshots.length < 2) {
+    return { branch: "na", tone: "neutral", value: "—", data: common };
+  }
+
+  const firstSnapshot = ctx.firstSnapshot || snapshots[0];
+  const lastSnapshot = ctx.lastSnapshot || snapshots[snapshots.length - 1];
+  const valueMap = (snapshot) => {
+    const map = new Map();
+    (snapshot.entries || []).forEach((entry) => {
+      map.set(`${entry.ip}:${entry.port}`, {
+        value: Number(entry.onlinePlayers) || 0,
+        name: entry.hostname || "",
+      });
+    });
+    return map;
+  };
+  const firstMap = valueMap(firstSnapshot);
+  const lastMap = valueMap(lastSnapshot);
+  const keys = new Set([...firstMap.keys(), ...lastMap.keys()]);
+  const serverDiffs = [];
+  let up = 0;
+  let dn = 0;
+  keys.forEach((id) => {
+    const before = firstMap.get(id)?.value || 0;
+    const after = lastMap.get(id)?.value || 0;
+    const diff = after - before;
+    const name =
+      lastMap.get(id)?.name ||
+      firstMap.get(id)?.name ||
+      ctx.serverNames.get(id) ||
+      id;
+    serverDiffs.push({ id, diff, name: truncateText(name, 32) });
+    if (diff > 0) {
+      up += 1;
+    } else if (diff < 0) {
+      dn += 1;
+    }
+  });
+
+  const delta = metrics.delta;
+  const sumAbsDiff = serverDiffs.reduce((sum, item) => sum + Math.abs(item.diff), 0);
+  const deltaPct = metrics.deltaPct;
+  const lowChange = deltaPct !== null && Math.abs(deltaPct) < 3;
+  const rotation = lowChange && sumAbsDiff > 0.1 * (metrics.first || 0);
+
+  let top = null;
+  if (delta > 0) {
+    top = serverDiffs.filter((item) => item.diff > 0).sort((a, b) => b.diff - a.diff)[0] || null;
+  } else if (delta < 0) {
+    top = serverDiffs.filter((item) => item.diff < 0).sort((a, b) => a.diff - b.diff)[0] || null;
+  } else {
+    top = serverDiffs.slice().sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0] || null;
+  }
+  const topDiff = top ? top.diff : 0;
+  const topShare =
+    delta !== 0 && top && Math.sign(topDiff) === Math.sign(delta)
+      ? Math.min(100, Math.abs((topDiff / delta) * 100))
+      : 0;
+
+  let branch = "luas_turun";
+  let tone = "down";
+  if (rotation) {
+    branch = "rotasi";
+    tone = "neutral";
+  } else if (lowChange) {
+    branch = "tenang";
+    tone = "neutral";
+  } else if (delta > 0 && topShare >= 50) {
+    branch = "terpusat_naik";
+    tone = "tie";
+  } else if (delta < 0 && topShare >= 50) {
+    branch = "terpusat_turun";
+    tone = "down";
+  } else if (delta > 0) {
+    branch = "luas_naik";
+    tone = "up";
+  }
+
+  return {
+    branch,
+    tone,
+    value: `${fmtInt(up)} naik / ${fmtInt(dn)} turun`,
+    data: {
+      ...common,
+      up: fmtInt(up),
+      dn: fmtInt(dn),
+      topName: top ? top.name : undefined,
+      topDiff: top ? fmtSignedInt(topDiff) : undefined,
+      topShare: fmtDec1(topShare),
+      delta: fmtSignedInt(delta),
+    },
+  };
+}
+
+function classifyConcentration(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  const snapshot = ctx.lastSnapshot;
+  const entries = (snapshot?.entries || [])
+    .map((entry) => Number(entry.onlinePlayers) || 0)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((a, b) => b - a);
+  const total = entries.reduce((sum, value) => sum + value, 0);
+  const top3 = total > 0 ? (entries.slice(0, 3).reduce((sum, value) => sum + value, 0) / total) * 100 : 0;
+  const hhi = total > 0 ? entries.reduce((sum, value) => sum + (value / total) ** 2, 0) : 0;
+  const eff = hhi > 0 ? 1 / hhi : 0;
+
+  let branch = "sebar";
+  let tone = "up";
+  if (total <= 0) {
+    branch = "na";
+    tone = "neutral";
+  } else if (top3 >= 60 || hhi >= 0.25) {
+    branch = "pekat";
+    tone = "tie";
+  } else if (top3 >= 40) {
+    branch = "sedang";
+    tone = "neutral";
+  }
+
+  return {
+    branch,
+    tone,
+    value: total > 0 ? `Top 3: ${fmtDec1(top3)}%` : "—",
+    data: {
+      ...common,
+      top3: total > 0 ? fmtDec1(top3) : undefined,
+      eff: fmtDec1(eff),
+      hhi: fmtDec1(hhi * 100),
+    },
+  };
+}
+
+function classifyHealth(ctx) {
+  const metrics = ctx.metrics;
+  const common = getSeriesCommonData(ctx);
+  if (metrics.pairs < 8) {
+    return { branch: "na", tone: "neutral", value: "—", data: common };
+  }
+
+  const trend = clamp(50 + (metrics.deltaPct ?? 0), 0, 100);
+  const stability = clamp(100 - (metrics.vol ?? 0) * 8, 0, 100);
+  const activity = metrics.max > 0 ? (metrics.latest / metrics.max) * 100 : 0;
+  let score = 0;
+  const components = [
+    ["tren", trend],
+    ["kestabilan", stability],
+    ["keramaian", activity],
+  ];
+  if (ctx.selectedSeries.type === "issg") {
+    score = 0.35 * trend + 0.35 * stability + 0.3 * activity;
+  } else {
+    const uptime = ctx.availability?.uptimePercent ?? 0;
+    score = 0.25 * trend + 0.25 * stability + 0.2 * activity + 0.3 * uptime;
+    components.push(["uptime", uptime]);
+    if (ctx.availability && ctx.availability.status === "OFFLINE") {
+      score = Math.min(score, 30);
+    }
+  }
+  score = Math.round(score);
+
+  let weakName = components[0][0];
+  let weakValue = components[0][1];
+  components.forEach(([name, value]) => {
+    if (value < weakValue) {
+      weakName = name;
+      weakValue = value;
+    }
+  });
+
+  let branch = "lemah";
+  let tone = "down";
+  if (score >= 75) {
+    branch = "baik";
+    tone = "up";
+  } else if (score >= 50) {
+    branch = "cukup";
+    tone = "neutral";
+  }
+
+  return {
+    branch,
+    tone,
+    value: `${score}/100${metrics.coverage < 60 ? " · sementara" : ""}`,
+    data: {
+      ...common,
+      score: fmtInt(score),
+      weak: weakName,
+      weakScore: fmtInt(Math.round(weakValue)),
+      trend: fmtInt(trend),
+      stability: fmtInt(stability),
+      activity: fmtInt(activity),
+    },
+  };
+}
+
+function truncateDetail(text, maxLength = 170) {
+  if (text.length <= maxLength) {
+    return text;
+  }
+  return `${text.slice(0, maxLength - 1)}…`;
+}
+
+function truncateHeadline(text) {
+  return truncateDetail(String(text || "").replace(/\s+/g, " ").trim(), 90);
+}
+
+function getInsightSectionForCard(key, qualityFirst) {
+  if (key === "quality") {
+    return qualityFirst ? "Sekarang" : "Posisi & Kesehatan";
+  }
+  if (["availability", "position", "momentum", "alert"].includes(key)) {
+    return "Sekarang";
+  }
+  if (["average", "high", "low", "peak", "volatility", "direction"].includes(key)) {
+    return "Pola";
+  }
+  return "Posisi & Kesehatan";
 }
 
 function buildInsights(selectedSeries) {
-  if (!selectedSeries || !selectedSeries.items.length) {
+  if (!selectedSeries) {
     return {
       headlines: [],
       summary:
@@ -1602,183 +3916,314 @@ function buildInsights(selectedSeries) {
     };
   }
 
-  const items = selectedSeries.items;
-  const populationItems =
-    selectedSeries.type === "server" ? getPopulationEntries(items).entries : items;
-  if (!populationItems.length) {
-    return {
-      headlines: [],
-      summary: "Data populasi belum cukup pada rentang ini.",
-      cards: [],
-    };
-  }
+  const rangeKey = state.selectedRange;
+  const built = buildInsightSeries(selectedSeries, rangeKey);
+  const metrics = built.metrics;
+  const rangeSnapshots = filterByRange(state.snapshots, rangeKey);
+  const snapshotMap = new Map((state.snapshots || []).map((snapshot) => [snapshot.timestamp, snapshot]));
+  const latestSnapshot = state.snapshots?.[state.snapshots.length - 1] || null;
+  const firstSnapshot = rangeSnapshots[0] || null;
+  const lastSnapshot = rangeSnapshots[rangeSnapshots.length - 1] || null;
+  const server =
+    selectedSeries.type === "server"
+      ? state.servers.find((candidate) => candidate.id === selectedSeries.id) || null
+      : null;
+  const timelineItems =
+    selectedSeries.type === "server"
+      ? selectedSeries.timelineItems || buildServerTimeline(server, rangeKey)
+      : [];
+  const availability =
+    selectedSeries.type === "server"
+      ? analyzeAvailabilityTimeline(timelineItems, metrics.E || getSamplingIntervalSeconds(rangeSnapshots), {
+          gapThresholdSeconds: getChartGapThresholdSeconds(rangeKey),
+          latestSnapshotTimestamp: latestSnapshot?.timestamp || 0,
+        })
+      : null;
+  const serverNames = new Map();
+  (state.servers || []).forEach((item) => {
+    serverNames.set(item.id, getServerDisplayName(item));
+  });
+  (state.rows || []).forEach((row) => {
+    const id = `${row.ip}:${row.port}`;
+    if (!serverNames.has(id) && row.hostname) {
+      serverNames.set(id, row.hostname);
+    }
+  });
 
-  const values = populationItems.map((item) =>
-    selectedSeries.type === "issg" ? Number(item.issg || 0) : Number(item.onlinePlayers || 0)
-  );
-  const numericValues = values.filter((value) => Number.isFinite(value));
-  const dataQualityNote =
-    selectedSeries.type === "server" && numericValues.length < 2
-      ? " Catatan: data tipis (cuma 1 sampel), jadi trend/volatility bisa terbaca 0."
-      : "";
-  const avgValue = numericValues.length
-    ? numericValues.reduce((sum, value) => sum + value, 0) / numericValues.length
-    : 0;
-  const minValue = numericValues.length ? Math.min(...numericValues) : 0;
-  const maxValue = numericValues.length ? Math.max(...numericValues) : 0;
-  const formatSeriesStat = (value) =>
-    selectedSeries.type === "issg" ? formatNumber(Math.round(Number(value) || 0)) : formatNumber(Math.round(Number(value) || 0));
-  const statNoun =
-    selectedSeries.type === "issg" ? "total pemain" : "On IC";
-
-  const latestValue = values[values.length - 1] ?? 0;
-  const baselineValue =
-    state.selectedRange === "all"
-      ? (values.length > 1 ? values[values.length - 2] : latestValue)
-      : (values[0] ?? latestValue);
-  const deltaValue = latestValue - baselineValue;
-  const deltaPercent = baselineValue === 0 ? 0 : (deltaValue / baselineValue) * 100;
-  const latestItem = populationItems[populationItems.length - 1];
-  const baselineItem =
-    state.selectedRange === "all"
-      ? (populationItems.length > 1 ? populationItems[populationItems.length - 2] : latestItem)
-      : (populationItems[0] ?? latestItem);
-  const elapsedHours = Math.max((latestItem.timestamp - baselineItem.timestamp) / 3600, 1 / 60);
-  const growthPerHour = deltaValue / elapsedHours;
-  const percentChanges = [];
-
-  for (let index = 1; index < values.length; index += 1) {
-    const previous = values[index - 1];
-    const current = values[index];
-    const change = previous === 0 ? 0 : ((current - previous) / previous) * 100;
-    percentChanges.push(change);
-  }
-
-  const volatilityScore = computeStandardDeviation(percentChanges);
-  const volatilityLabel =
-    volatilityScore >= 18 ? "High" : volatilityScore >= 8 ? "Medium" : "Low";
-  const peakWindow = getPeakWindowLabel(populationItems);
-
-  // Replace capacity-based scoring with "activity level" relative to the selected range.
-  const activityPercent = maxValue > 0 ? clamp((latestValue / maxValue) * 100, 0, 100) : 0;
-
-  const growthScore = clamp(50 + deltaPercent * 1.2, 0, 100);
-  const stabilityScore = clamp(100 - volatilityScore * 3.2, 0, 100);
-  const healthScore = Math.round(growthScore * 0.4 + stabilityScore * 0.35 + activityPercent * 0.25);
-  const momentumLabel =
-    deltaPercent >= 10 ? "Accelerating" : deltaPercent > 0 ? "Growing" : deltaPercent <= -10 ? "Sliding" : "Flat";
-
-  const alertInsight = getAlertInsight(deltaPercent);
-  const subjectLabel =
-    selectedSeries.type === "issg"
-      ? "ISSG (market SA-MP)"
-      : getServerDisplayName(state.servers.find((server) => server.id === selectedSeries.id) || { id: selectedSeries.label, hostname: selectedSeries.label });
-  const summary =
-    `${subjectLabel} sedang ${momentumLabel.toLowerCase()} dengan perubahan ${formatSignedPercent(deltaPercent)} ` +
-    `pada rentang ${getRangeLabel(state.selectedRange)}. Peak window terbaca di ${peakWindow}, ` +
-    `volatility berada di level ${volatilityLabel.toLowerCase()}, dan health score saat ini ${healthScore}/100.` +
-    dataQualityNote;
-
-  const rangeLabel = getRangeLabel(state.selectedRange);
-  const alertLabel = String(alertInsight.title || "").split("(")[0].trim() || "Alert";
-  const headlineSubject =
-    selectedSeries.type === "issg" ? "Market" : "Server";
-  const headlines = [
-    `${headlineSubject}: ${subjectLabel} ${momentumLabel.toLowerCase()} ${formatSignedPercent(deltaPercent)} (${rangeLabel}).`,
-    `Watch: peak ${peakWindow}; volatility ${volatilityLabel.toLowerCase()} (${volatilityScore.toFixed(2)}).`,
-    `Health: ${healthScore}/100. ${alertLabel}.`,
-  ];
-
-  const availabilityCards = [];
-  if (selectedSeries.type === "server") {
-    const server = state.servers.find((candidate) => candidate.id === selectedSeries.id);
-    const timelineItems = selectedSeries.timelineItems || buildServerTimeline(server, state.selectedRange);
-    const snapshotsInRange = filterByRange(state.snapshots, state.selectedRange);
-    const samplingIntervalSeconds = getSamplingIntervalSeconds(snapshotsInRange);
-    const availability = analyzeAvailabilityTimeline(timelineItems, samplingIntervalSeconds);
-    const sampleNote = samplingIntervalSeconds ? ` (update data kira-kira tiap ${formatDuration(samplingIntervalSeconds)})` : "";
-    const rangeInfo = `${rangeLabel}${sampleNote}`;
-    const migrationNote = availability.migrationFlag ? " Flag: kemungkinan ganti IP/server (off > 3 hari)." : "";
-
-    availabilityCards.push({
-      title: "Availability (Uptime + Downtime)",
-      value: `${availability.status} | Uptime ${availability.uptimePercent.toFixed(0)}%`,
-      detail:
-        `Dalam ${rangeInfo}: downtime total ${formatDuration(availability.offlineSecondsTotal)}. ` +
-        `Restart cepat: ${availability.restartCount}x, Maintenance: ${availability.maintenanceCount}x, Down lama: ${availability.outageCount}x. ` +
-        `Terakhir terlihat: ${availability.lastSeenTimestamp ? formatSnapshotTimestamp(availability.lastSeenTimestamp) : "N/A"}.` +
-        migrationNote,
-      tone: availability.migrationFlag || availability.status.startsWith("OFFLINE") ? "down" : "up",
-    });
-  }
-
-  return {
-    headlines,
-    summary,
-    cards: [
-      ...availabilityCards,
-      {
-        title: "Average (Rata-rata)",
-        value: formatSeriesStat(avgValue),
-        detail: `Rata-rata ${statNoun} pada rentang ${getRangeLabel(state.selectedRange)}.`,
-        tone: "neutral",
-      },
-      {
-        title: "High (Tertinggi)",
-        value: formatSeriesStat(maxValue),
-        detail: `${statNoun[0].toUpperCase()}${statNoun.slice(1)} tertinggi pada rentang ${getRangeLabel(state.selectedRange)}.`,
-        tone: "up",
-      },
-      {
-        title: "Low (Terendah)",
-        value: formatSeriesStat(minValue),
-        detail: `${statNoun[0].toUpperCase()}${statNoun.slice(1)} terendah pada rentang ${getRangeLabel(state.selectedRange)}.`,
-        tone: "down",
-      },
-      {
-        title: "Growth Momentum (Momentum Pertumbuhan)",
-        value: `${formatSignedPercent(deltaPercent)} | ${growthPerHour.toFixed(2)}/jam`,
-        detail: momentumLabel === "Flat"
-          ? "Pergerakan cenderung datar. Belum ada akselerasi signifikan."
-          : `Status ${momentumLabel.toLowerCase()} berdasarkan awal vs akhir rentang aktif.`,
-        tone: deltaPercent > 0 ? "up" : deltaPercent < 0 ? "down" : "neutral",
-      },
-      {
-        title: "Peak Time (Jam Puncak)",
-        value: peakWindow,
-        detail: "Window dengan rata-rata traffic paling tinggi pada rentang waktu yang sedang dipilih.",
-        tone: "neutral",
-      },
-      {
-        title: "Volatility Score (Skor Volatilitas)",
-        value: `${volatilityScore.toFixed(2)} | ${volatilityLabel}`,
-        detail:
-          volatilityLabel === "High"
-            ? "Perubahan antar snapshot agresif. Cocok dipantau untuk churn atau event spike."
-            : volatilityLabel === "Medium"
-              ? "Masih bergerak dinamis tapi belum terlalu liar."
-              : "Traffic relatif stabil dan lebih mudah diprediksi.",
-        tone: volatilityLabel === "High" ? "down" : volatilityLabel === "Low" ? "up" : "neutral",
-      },
-      {
-        title: alertInsight.title,
-        value: alertInsight.value,
-        detail: alertInsight.detail,
-        tone: alertInsight.tone,
-      },
-      {
-        title: "Health Score (Skor Kesehatan)",
-        value: `${healthScore}/100`,
-        detail:
-          healthScore >= 75
-            ? "Kondisi sehat: growth, stabilitas, dan activity level cukup seimbang."
-            : healthScore >= 50
-              ? "Cukup sehat, tapi masih ada ruang optimasi pada growth atau stabilitas."
-              : "Perlu perhatian. Salah satu dari growth, stabilitas, atau activity level sedang lemah.",
-        tone: healthScore >= 75 ? "up" : healthScore < 50 ? "down" : "neutral",
-      },
-    ],
+  const peakStats = computePeakStats(built.points, rangeKey, metrics);
+  const ctx = {
+    selectedSeries,
+    seriesId: selectedSeries.id,
+    rangeKey,
+    rangeLabel: built.rangeLabel,
+    unit: built.unit,
+    subject: built.subject,
+    metrics,
+    points: built.points,
+    rawItems: built.rawItems,
+    server,
+    availability,
+    peakStats,
+    snapshotMap,
+    rangeSnapshots,
+    firstSnapshot,
+    lastSnapshot,
+    latestSnapshot,
+    serverNames,
   };
+
+  const classifierMap = {
+    quality: classifyQuality,
+    availability: classifyAvailability,
+    position: classifyPosition,
+    momentum: classifyMomentum,
+    alert: classifyAlert,
+    average: classifyAverage,
+    high: classifyHigh,
+    low: classifyLow,
+    peak: classifyPeak,
+    volatility: classifyVolatility,
+    direction: classifyDirection,
+    capacity: classifyCapacity,
+    share: classifyShare,
+    drivers: classifyDrivers,
+    concentration: classifyConcentration,
+    health: classifyHealth,
+  };
+
+  const keys =
+    selectedSeries.type === "issg"
+      ? [
+          "quality",
+          "position",
+          "momentum",
+          "alert",
+          "average",
+          "high",
+          "low",
+          "peak",
+          "volatility",
+          "direction",
+          "drivers",
+          "concentration",
+          "health",
+        ]
+      : [
+          "quality",
+          "availability",
+          "position",
+          "momentum",
+          "alert",
+          "average",
+          "high",
+          "low",
+          "peak",
+          "volatility",
+          "direction",
+          "capacity",
+          "share",
+          "health",
+        ];
+
+  const order = keys.slice();
+  if (metrics.coverage >= 70) {
+    const qualityIndex = order.indexOf("quality");
+    if (qualityIndex >= 0) {
+      order.splice(qualityIndex, 1);
+      order.push("quality");
+    }
+  }
+
+  const computed = {};
+  keys.forEach((key) => {
+    const classifier = classifierMap[key];
+    if (classifier) {
+      computed[key] = classifier(ctx);
+    }
+  });
+
+  const periodKey = getPeriodKey(latestSnapshot?.timestamp || metrics.lastTs || 0, rangeKey);
+  const qualityFirst = metrics.coverage < 70;
+  const cards = order.map((key) => {
+    const result = computed[key];
+    const copyCard = INSIGHT_COPY[key] || { branches: {}, title: key };
+    const branchCopy = copyCard.branches?.[result.branch] || { variants: [], tone: "neutral" };
+    const variants =
+      result.useOverride && copyCard.overrideVariants
+        ? copyCard.overrideVariants
+        : branchCopy.variants;
+    const seed = `${ctx.seriesId}|${rangeKey}|${key}|${result.branch}|${periodKey}`;
+    const detailRaw = pickVariant(seed, variants, result.data);
+    const detail = truncateDetail(detailRaw, 170);
+    const title = branchCopy.title || copyCard.title || key;
+    return {
+      key,
+      title,
+      value: String(result.value ?? "—"),
+      detail,
+      tone: result.tone || branchCopy.tone || "neutral",
+      section: getInsightSectionForCard(key, qualityFirst),
+    };
+  });
+
+  const headline2 = buildContextHeadline(ctx, computed);
+  const headlines = buildInsightHeadlines(ctx, computed, headline2, rangeKey);
+  const summary = buildInsightSummary(ctx, computed, headline2, rangeKey);
+
+  return { headlines, summary, cards };
+}
+
+function buildContextHeadline(ctx, computed) {
+  if (ctx.selectedSeries.type === "issg") {
+    const drivers = computed.drivers;
+    const branch = drivers?.branch;
+    const data = drivers?.data || {};
+    if ((branch === "terpusat_naik" || branch === "terpusat_turun") && data.topName) {
+      return `${data.topName} jadi penggerak utama.`;
+    }
+    if (data.up !== undefined && data.dn !== undefined) {
+      return `${data.up} server naik, ${data.dn} turun.`;
+    }
+    return "Pergerakan pasar belum bisa dibandingkan.";
+  }
+
+  const share = computed.share;
+  const branch = share?.branch;
+  const data = share?.data || {};
+  if (branch === "kalah_cepat" && data.share) {
+    return `Naik, tapi pangsa turun ke ${data.share}%.`;
+  }
+  if ((branch === "menang" || branch === "tahan") && data.share) {
+    return `Pangsa menguat ke ${data.share}% (#${data.rank ?? "—"}).`;
+  }
+  if (branch === "kalah" && data.share) {
+    return `Pangsa melemah ke ${data.share}%.`;
+  }
+  if (data.share && data.rank) {
+    return `Peringkat #${data.rank}, pangsa ${data.share}%.`;
+  }
+  if (data.rank) {
+    return `Peringkat #${data.rank} saat ini.`;
+  }
+  return "";
+}
+
+function buildInsightHeadlines(ctx, computed, headline2, rangeKey) {
+  const metrics = ctx.metrics;
+  const subject = ctx.subject;
+  const rangeLabel = ctx.rangeLabel;
+  const alert = computed.alert;
+  const momentum = computed.momentum;
+  const health = computed.health;
+  const volatility = computed.volatility;
+  const serverOffline = ctx.selectedSeries.type === "server" && ctx.availability?.status === "OFFLINE";
+
+  let first = "";
+  if (metrics.n === 0) {
+    first = `${subject}: belum ada sampel di rentang ${rangeLabel}.`;
+  } else if (metrics.n === 1) {
+    first = `${subject}: baru 1 sampel, belum ada tren.`;
+  } else if (serverOffline) {
+    first = `${subject} offline sejak ${fmtWibShort(ctx.availability.lastSeenTimestamp)}.`;
+  } else if (alert?.branch === "drop_aktif" && metrics.latestEvent) {
+    first = `${subject}: ${fmtInt(metrics.latestEvent.from)} → ${fmtInt(metrics.latestEvent.to)}, belum pulih.`;
+  } else if (alert?.branch === "spike_aktif" && metrics.latestEvent) {
+    const pct = metrics.latestEvent.pct === null ? "—" : `${fmtDec1(metrics.latestEvent.pct)}%`;
+    first = `${subject}: lonjakan ${pct} masih bertahan.`;
+  } else if (["naik_lanjut", "naik_tertahan", "naik_tipis", "turun_balik", "turun", "turun_tipis"].includes(momentum?.branch)) {
+    first = `${subject}: ${fmtSignedInt(metrics.delta)} ${ctx.unit} dalam ${rangeLabel}.`;
+  } else {
+    first = `${subject}: relatif datar di ${metrics.n ? fmtInt(metrics.latest) : "—"}.`;
+  }
+
+  const rangeSeconds = getRangeSeconds(rangeKey);
+  const spanSeconds = rangeSeconds ?? Math.max(0, metrics.lastTs - metrics.sinceTs);
+  const rangeHours = fmtDec1(spanSeconds / 3600);
+  const healthScore = health?.data?.score ?? "—";
+  let third = "";
+  if (metrics.coverage < 60) {
+    third = `Sementara: terekam ${fmtDec1(metrics.validSec / 3600)} dari ${rangeHours} jam.`;
+  } else if (ctx.peakStats?.valid && ctx.peakStats.window) {
+    third = `Jam ramai ${ctx.peakStats.window} WIB · health ${healthScore}/100.`;
+  } else {
+    third = `Volatilitas ${volatility?.data?.labelLower || "—"} · health ${healthScore}/100.`;
+  }
+
+  return [first, headline2 || "Konteks pasar belum tersedia.", third]
+    .filter(Boolean)
+    .slice(0, 3)
+    .map(truncateHeadline);
+}
+
+function buildInsightSummary(ctx, computed, headline2, rangeKey) {
+  const metrics = ctx.metrics;
+  const subject = ctx.subject;
+  const unit = ctx.unit;
+  const rangeLabel = ctx.rangeLabel;
+
+  if (metrics.n === 0) {
+    return `Belum ada sampel ${subject} di rentang ${rangeLabel}. Coba rentang lain atau tunggu sampel berikutnya.`;
+  }
+  if (metrics.n === 1) {
+    return `Baru ada satu sampel ${subject}: ${fmtInt(metrics.latest)} ${unit}. Arah dan kestabilan belum bisa dihitung.`;
+  }
+
+  const latestText = fmtInt(metrics.latest);
+  const firstText = fmtInt(metrics.first);
+  const deltaText = fmtSignedInt(metrics.delta);
+  let sentence1;
+  if (metrics.deltaPct !== null) {
+    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak awal ${rangeLabel}.`;
+  } else if (metrics.n >= 2) {
+    sentence1 = `Dalam ${rangeLabel}, ${subject} bergerak dari ${firstText} ke ${latestText}.`;
+  } else {
+    sentence1 = `Posisi ${subject} saat ini ${latestText} ${unit} (awal: ${firstText}).`;
+  }
+
+  const alert = computed.alert;
+  const share = computed.share;
+  const capacity = computed.capacity;
+  const volatility = computed.volatility;
+  const peak = ctx.peakStats;
+
+  let connector = "";
+  if (ctx.selectedSeries.type === "server" && share) {
+    const shareUp = ["menang", "tahan"].includes(share.branch);
+    const shareDown = ["kalah_cepat", "kalah"].includes(share.branch);
+    if ((metrics.delta > 0 && shareUp) || (metrics.delta < 0 && shareDown)) {
+      connector = "Didukung";
+    } else if ((metrics.delta > 0 && shareDown) || (metrics.delta < 0 && shareUp)) {
+      connector = "Tapi";
+    }
+  }
+
+  let contextCore = String(headline2 || "").trim().replace(/\.+$/, "");
+  if (!contextCore) {
+    const label = volatility?.data?.labelLower || "—";
+    contextCore = `Geraknya ${label} dengan puncak ${metrics.n ? fmtInt(metrics.max) : "—"}`;
+  }
+  const sentence2 = `${connector ? `${connector}: ` : ""}${contextCore}.`;
+
+  let sentence3 = "Tidak ada yang mencolok saat ini.";
+  const serverOffline = ctx.selectedSeries.type === "server" && ctx.availability?.status === "OFFLINE";
+  if (serverOffline) {
+    sentence3 = "Sinyal wilayah ini sedang mati.";
+  } else if (alert?.branch === "drop_aktif" && metrics.latestEvent) {
+    sentence3 = `Titik yang layak dilihat: sekitar ${fmtWibTime(metrics.latestEvent.time)}.`;
+  } else if (metrics.coverage < 60) {
+    sentence3 = "Rekaman belum penuh, jadi gambaran ini masih sementara.";
+  } else if (ctx.selectedSeries.type === "server" && capacity?.occValue >= 85) {
+    sentence3 = "Wilayahnya mulai sesak.";
+  } else if (
+    ctx.selectedSeries.type === "server" &&
+    ["kalah_cepat", "kalah"].includes(share?.branch)
+  ) {
+    sentence3 = "Ada wilayah lain yang tumbuh lebih cepat.";
+  } else if (peak?.valid && peak.window) {
+    sentence3 = `Keramaian berikutnya biasanya menjelang ${peak.window} WIB.`;
+  }
+
+  return [sentence1, sentence2, sentence3].filter(Boolean).join(" ");
 }
 
 function renderInsights() {
@@ -1787,11 +4232,11 @@ function renderInsights() {
 
   if (elements.insightPanelLabel) {
     if (!selectedSeries) {
-      elements.insightPanelLabel.textContent = "Insights";
+      elements.insightPanelLabel.textContent = "Berkas Wilayah";
     } else if (selectedSeries.type === "issg") {
-      elements.insightPanelLabel.textContent = "Market Insights (ISSG)";
+      elements.insightPanelLabel.textContent = "Berkas Dunia";
     } else {
-      elements.insightPanelLabel.textContent = "Owner Insights (Insight Owner)";
+      elements.insightPanelLabel.textContent = "Berkas Wilayah";
     }
   }
 
@@ -1802,7 +4247,13 @@ function renderInsights() {
       : "";
   }
 
-  elements.insightSummary.textContent = insightModel.summary;
+  if (elements.insightSummary) {
+    elements.insightSummary.textContent = insightModel.summary;
+  }
+
+  if (!elements.insightCards) {
+    return;
+  }
 
   if (!insightModel.cards.length) {
     elements.insightCards.innerHTML = `
@@ -1815,18 +4266,26 @@ function renderInsights() {
     return;
   }
 
+  let lastSection = "";
   elements.insightCards.innerHTML = insightModel.cards
-    .map(
-      (card) => `
-        <article class="insight-card">
+    .map((card) => {
+      const sectionHeading =
+        card.section && card.section !== lastSection
+          ? `<h3 class="insight-section">${escapeHtml(card.section)}</h3>`
+          : "";
+      lastSection = card.section || lastSection;
+      return `
+        ${sectionHeading}
+        <article class="insight-card" data-card="${escapeHtml(card.key)}">
           <span class="status-label">${escapeHtml(card.title)}</span>
-          <strong class="${card.tone}">${escapeHtml(card.value)}</strong>
+          <strong class="${escapeHtml(card.tone)}">${escapeHtml(card.value)}</strong>
           <p>${escapeHtml(card.detail)}</p>
         </article>
-      `
-    )
+      `;
+    })
     .join("");
 }
+
 
 function updateOverview() {
   const latestSnapshot = state.snapshots[state.snapshots.length - 1];
@@ -1845,13 +4304,16 @@ function updateOverview() {
   const issgDelta = getRangeDelta(snapshotRange, state.selectedRange, (item) => item.issg);
   const baselineIndex = getBaselineIndexForRange(snapshotRange, state.selectedRange);
   const baselineIssg = baselineIndex >= 0 ? Number(snapshotRange[baselineIndex]?.issg || 0) : currentIssg;
-  const issgPercent = baselineIssg === 0 ? 0 : (issgDelta / baselineIssg) * 100;
+  const issgPercent = baselineIssg > 0 ? (issgDelta / baselineIssg) * 100 : null;
 
   elements.playerDelta.textContent = formatDelta(playersDelta);
   elements.playerDelta.className = getDeltaClass(playersDelta);
   elements.serverDelta.textContent = formatDelta(activeDelta);
   elements.serverDelta.className = getDeltaClass(activeDelta);
-  elements.issgDelta.textContent = `${formatDelta(issgDelta)} | ${formatPercent(issgPercent)}`;
+  elements.issgDelta.textContent =
+    issgPercent === null
+      ? formatDelta(issgDelta)
+      : `${formatDelta(issgDelta)} | ${formatPercent(issgPercent)}`;
   elements.issgDelta.className = getDeltaClass(issgDelta);
 
   const latestTimestamp = state.rows.reduce((max, row) => Math.max(max, row.timestamp), 0);
@@ -2397,6 +4859,31 @@ function renderAll() {
   renderInsights();
   renderCompare();
   updateDeltaHeader();
+  if (typeof window !== "undefined" && window.SampWorld && typeof window.SampWorld.render === "function") {
+    window.SampWorld.render();
+  }
+}
+
+function selectSeriesFromWorld(seriesId) {
+  if (!seriesId || !state.servers.some((server) => server.id === seriesId)) {
+    return;
+  }
+  state.selectedServerId = seriesId;
+  state.chartSearchQuery = "";
+  if (elements.serverSearchInput) {
+    elements.serverSearchInput.value = "";
+  }
+  if (elements.serverSelect) {
+    const hasOption = Array.from(elements.serverSelect.options || []).some(
+      (option) => option.value === seriesId
+    );
+    if (!hasOption) {
+      updateServerOptions();
+    }
+    elements.serverSelect.value = seriesId;
+  }
+  renderChart();
+  renderInsights();
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 20_000) {

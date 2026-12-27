@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_2">
+  <link rel="stylesheet" href="style.css?v=20261227_4">
+  <link rel="stylesheet" href="world.css?v=20261227_4">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -101,6 +102,86 @@
       </div>
     </header>
 
+    <section id="worldPanel" class="panel world-panel" aria-label="Pantauan Dunia">
+      <div class="world-head">
+        <div>
+          <span class="panel-label">Pantauan Dunia</span>
+          <h2>Ruang Pantau Dunia SA-MP</h2>
+        </div>
+        <div class="world-head-actions">
+          <span class="world-signal"><i class="world-pulse-dot" aria-hidden="true"></i><span id="worldSignalText">Menunggu sinyal</span></span>
+          <button id="worldFullscreenBtn" class="action-button" type="button">Layar Penuh</button>
+        </div>
+      </div>
+      <div class="world-pulse" id="worldPulse">
+        <div class="world-pulse-main">
+          <span class="status-label">Penduduk Dunia</span>
+          <strong id="worldPopulation" class="world-population">0</strong>
+          <span id="worldPulseStatus" class="world-pulse-status">Menunggu sinyal</span>
+        </div>
+        <div class="world-pulse-stats">
+          <div><span class="status-label">Wilayah Aktif</span><strong id="worldActive">0</strong></div>
+          <div><span class="status-label">Jam WIB</span><strong id="worldClock">--.-- WIB</strong></div>
+          <div><span class="status-label">Sinyal Terakhir</span><strong id="worldLastSignal">—</strong></div>
+        </div>
+      </div>
+      <div class="world-main-grid">
+        <div class="world-map-card">
+          <div class="world-card-head">
+            <span class="panel-label">Peta Wilayah</span>
+            <span id="worldMapMeta" class="world-meta">—</span>
+          </div>
+          <div id="worldMap" class="world-map" role="img" aria-label="Peta wilayah server"></div>
+          <div id="worldMapTip" class="world-map-tip" hidden></div>
+        </div>
+        <aside class="world-events-card">
+          <div class="world-card-head">
+            <span class="panel-label">Siaran Peristiwa</span>
+            <span id="worldEventsMeta" class="world-meta">0 peristiwa</span>
+          </div>
+          <div id="worldEvents" class="world-events"></div>
+        </aside>
+      </div>
+      <div class="world-time world-extra" id="worldTime">
+        <div class="world-card-head">
+          <span class="panel-label">Putar Waktu</span>
+          <strong id="worldTimeLabel" class="world-time-label">Langsung</strong>
+        </div>
+        <div class="world-time-controls">
+          <button id="worldPlayBtn" class="action-button world-play-button" type="button">Putar</button>
+          <input id="worldSlider" class="world-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Putar waktu">
+        </div>
+        <p id="worldGapNotice" class="world-gap-notice" hidden></p>
+      </div>
+      <div class="world-lower world-extra">
+        <div class="world-balance-card" id="worldBalance">
+          <div class="world-card-head">
+            <span class="panel-label">Keseimbangan Kekuatan</span>
+            <span id="worldGiniBadge" class="world-meta">—</span>
+          </div>
+          <p id="worldTop3Line" class="world-balance-line">Belum ada data.</p>
+          <div class="world-movers">
+            <div>
+              <span class="status-label">Paling Bertambah</span>
+              <ul id="worldGainers" class="world-mover-list"></ul>
+            </div>
+            <div>
+              <span class="status-label">Paling Menyusut</span>
+              <ul id="worldLosers" class="world-mover-list"></ul>
+            </div>
+          </div>
+        </div>
+        <div class="world-rhythm-card" id="worldRhythm">
+          <div class="world-card-head">
+            <span class="panel-label">Ritme Manusia</span>
+            <span id="worldRhythmMeta" class="world-meta">7 hari · blok 2 jam WIB</span>
+          </div>
+          <div id="worldHeatmap" class="world-heatmap"></div>
+          <p id="worldRhythmSummary" class="world-rhythm-summary"></p>
+        </div>
+      </div>
+    </section>
+
     <section class="overview-grid">
       <article class="panel metric">
         <span class="panel-label">Total Players (Total Pemain)</span>
@@ -124,7 +205,7 @@
       </article>
     </section>
 
-    <main class="dashboard-grid">
+    <main class="dashboard-stack">
       <section class="panel chart-panel">
         <div class="panel-head">
           <div>
@@ -174,6 +255,26 @@
         </div>
       </section>
 
+    <section class="panel insights-panel">
+      <div class="panel-head">
+        <div>
+          <span id="insightPanelLabel" class="panel-label">Berkas Wilayah</span>
+          <h2>Ringkasan Analis</h2>
+        </div>
+      </div>
+      <ul id="insightHeadlines" class="headline-list"></ul>
+      <p id="insightSummary" class="insight-summary">
+        Pilih server atau Berkas Dunia untuk melihat ringkasan kondisi, pola, dan kesehatan datanya.
+      </p>
+      <div id="insightCards" class="insight-grid">
+        <article class="insight-card">
+          <span class="status-label">Insight</span>
+          <strong>Waiting for data...</strong>
+          <p>Insight akan muncul setelah CSV berhasil dimuat.</p>
+        </article>
+      </div>
+    </section>
+
       <section class="panel table-panel">
         <div class="panel-head">
           <div>
@@ -222,25 +323,6 @@
       </section>
     </main>
 
-    <section class="panel insights-panel">
-      <div class="panel-head">
-        <div>
-          <span id="insightPanelLabel" class="panel-label">Owner Insights (Insight Owner)</span>
-          <h2>AI Analyst Summary (Ringkasan Analis)</h2>
-        </div>
-      </div>
-      <ul id="insightHeadlines" class="headline-list"></ul>
-      <p id="insightSummary" class="insight-summary">
-        Belum ada insight. Muat data dulu untuk melihat momentum, peak time, volatility, dan health score.
-      </p>
-      <div id="insightCards" class="insight-grid">
-        <article class="insight-card">
-          <span class="status-label">Insight</span>
-          <strong>Waiting for data...</strong>
-          <p>Insight akan muncul setelah CSV berhasil dimuat.</p>
-        </article>
-      </div>
-    </section>
 
     <section class="panel compare-panel">
       <div class="panel-head">
@@ -286,6 +368,7 @@
     </footer>
   </div>
 
-  <script src="app.js?v=20261227_3"></script>
+  <script src="app.js?v=20261227_4"></script>
+  <script src="world.js?v=20261227_4"></script>
 </body>
 </html>

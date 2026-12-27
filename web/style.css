@@ -197,6 +197,17 @@ h2 {
   align-items: start;
 }
 
+.dashboard-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dashboard-stack > .panel {
+  margin-top: 0;
+}
+
 .panel,
 .status-box {
   background: var(--panel);
@@ -432,6 +443,17 @@ h2 {
   line-height: 1.4;
 }
 
+.insight-card strong.tie {
+  color: var(--accent);
+}
+
+.insight-section {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
 .insight-card p {
   margin: 10px 0 0;
   color: var(--muted);
@@ -544,5 +566,20 @@ tbody td {
 
   .chart-wrap {
     height: 360px;
+  }
+}
+
+@media (max-width: 760px) {
+  .compare-stats {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .compare-stats > .compare-head:first-child {
+    display: none;
+  }
+
+  .compare-stats > .compare-label {
+    grid-column: 1 / -1;
+    margin-top: 6px;
   }
 }
