@@ -187,6 +187,7 @@ function getDateParts(unixSeconds) {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hour12: false,
   }).formatToParts(date);
 
@@ -202,6 +203,7 @@ function getDateParts(unixSeconds) {
     year: lookup.year || "",
     hour: lookup.hour || "",
     minute: lookup.minute || "",
+    second: lookup.second || "00",
   };
 }
 
@@ -216,6 +218,10 @@ function formatSnapshotTimestamp(unixSeconds) {
 
 function formatAxisTimestamp(unixSeconds, rangeKey) {
   const parts = getDateParts(unixSeconds);
+
+  if (rangeKey === "10m") {
+    return `${parts.hour}.${parts.minute}.${parts.second}`;
+  }
 
   if (rangeKey === "1h" || rangeKey === "6h" || rangeKey === "12h") {
     return `${parts.hour}.${parts.minute}`;
@@ -642,6 +648,29 @@ function getRangeSeconds(rangeKey) {
   return RANGE_OPTIONS.find((option) => option.key === rangeKey)?.seconds ?? null;
 }
 
+function getChartGapThresholdSeconds(rangeKey) {
+  // Line diputus kalau ada lubang data lebih besar dari ambang ini.
+  // Tujuannya supaya garis tidak "loncat" menyambung dua titik yang berjauhan.
+  switch (rangeKey) {
+    case "10m":
+      return 3 * 60;
+    case "1h":
+      return 5 * 60;
+    case "6h":
+      return 15 * 60;
+    case "12h":
+      return 30 * 60;
+    case "24h":
+      return 45 * 60;
+    case "7d":
+      return 6 * 60 * 60;
+    case "30d":
+      return 18 * 60 * 60;
+    default:
+      return 15 * 60;
+  }
+}
+
 function getBaselineIndexForRange(items, rangeKey) {
   if (!items?.length) {
     return -1;
@@ -966,17 +995,20 @@ function getWeatherScaleConfig(items, hasWeatherDataset) {
   };
 }
 
+function extractFiniteDatasetValues(dataset) {
+  return (dataset.data || [])
+    .map((point) => (point && typeof point === "object" ? point.y : point))
+    .filter((value) => Number.isFinite(value));
+}
+
 function getPrimaryScaleConfig(datasets, visibilityResolver = (_, dataset) => !dataset.hidden) {
   const visiblePrimaryDatasets = datasets.filter(
     (dataset, index) => dataset.yAxisID === "y" && visibilityResolver(index, dataset)
   );
   const preferredValues = visiblePrimaryDatasets
     .filter((dataset) => dataset.drivesScaleMax)
-    .flatMap((dataset) => dataset.data)
-    .filter((value) => Number.isFinite(value));
-  const fallbackValues = visiblePrimaryDatasets
-    .flatMap((dataset) => dataset.data)
-    .filter((value) => Number.isFinite(value));
+    .flatMap(extractFiniteDatasetValues);
+  const fallbackValues = visiblePrimaryDatasets.flatMap(extractFiniteDatasetValues);
   const values = preferredValues.length ? preferredValues : fallbackValues;
   const maxValue = values.length ? Math.max(...values) : 1;
 
@@ -2124,15 +2156,47 @@ function renderChart() {
   }
 
   const chartItems = selectedSeries.timelineItems || selectedSeries.items;
-  const labels = chartItems.map((entry) => formatAxisTimestamp(entry.timestamp, state.selectedRange));
+  const gapThresholdSeconds = getChartGapThresholdSeconds(state.selectedRange);
+  const chartPoints = [];
+  chartItems.forEach((entry, index) => {
+    if (index > 0) {
+      const prevTimestamp = Number(chartItems[index - 1].timestamp);
+      const currentTimestamp = Number(entry.timestamp);
+      if (
+        Number.isFinite(prevTimestamp) &&
+        Number.isFinite(currentTimestamp) &&
+        currentTimestamp - prevTimestamp > gapThresholdSeconds
+      ) {
+        chartPoints.push({ gap: true, x: ((prevTimestamp + currentTimestamp) / 2) * 1000 });
+      }
+    }
+    chartPoints.push({ gap: false, item: entry, x: Number(entry.timestamp) * 1000 });
+  });
+  const xValues = chartPoints.map((point) => point.x).filter((value) => Number.isFinite(value));
+  const xMin = xValues.length ? Math.min(...xValues) : NaN;
+  const xMax = xValues.length ? Math.max(...xValues) : NaN;
+  const xSpan = xValues.length > 1 ? xMax - xMin : 60_000;
+  const xPadding = Math.max(1000, xSpan * 0.015);
+
   const datasets = selectedSeries.datasets.map((dataset) => ({
     label: dataset.label,
-    data: chartItems.map((entry) => {
-      const value = entry[dataset.dataKey];
-      if (dataset.formatter) {
-        return dataset.formatter(value);
+    data: chartPoints.map((point) => {
+      if (point.gap) {
+        return { x: point.x, y: null };
       }
-      return dataset.dataKey === "issg" ? Number(value) : value;
+      const value = point.item[dataset.dataKey];
+      let formattedValue = dataset.formatter
+        ? dataset.formatter(value)
+        : dataset.dataKey === "issg"
+          ? Number(value)
+          : value;
+      if (formattedValue === null || formattedValue === undefined || formattedValue === "") {
+        return { x: point.x, y: null };
+      }
+      if (typeof formattedValue !== "number") {
+        formattedValue = Number(formattedValue);
+      }
+      return { x: point.x, y: Number.isFinite(formattedValue) ? formattedValue : null };
     }),
     borderColor: dataset.color,
     backgroundColor: dataset.backgroundColor,
@@ -2142,7 +2206,7 @@ function renderChart() {
     pointRadius: dataset.pointRadius,
     borderDash: dataset.borderDash || [],
     yAxisID: dataset.yAxisID || "y",
-    spanGaps: dataset.spanGaps ?? true,
+    spanGaps: false,
     hidden: dataset.hidden || false,
     drivesScaleMax: dataset.drivesScaleMax || false,
     stepped: dataset.stepped || false,
@@ -2175,7 +2239,6 @@ function renderChart() {
   state.chart = new Chart(canvas, {
     type: "line",
     data: {
-      labels,
       datasets,
     },
     options: {
@@ -2207,16 +2270,24 @@ function renderChart() {
           },
         },
         tooltip: {
+          filter(tooltipItem) {
+            return tooltipItem.parsed && Number.isFinite(tooltipItem.parsed.y);
+          },
           callbacks: {
             title(tooltipItems) {
-              const item = chartItems[tooltipItems[0].dataIndex];
-              return formatSnapshotTimestamp(item.timestamp);
+              const first = tooltipItems[0];
+              const point = first ? chartPoints[first.dataIndex] : null;
+              return point && point.item ? formatSnapshotTimestamp(point.item.timestamp) : "";
             },
             label(tooltipItem) {
+              const point = chartPoints[tooltipItem.dataIndex];
               const datasetConfig = selectedSeries.datasets[tooltipItem.datasetIndex];
+              if (!point || !point.item || !Number.isFinite(tooltipItem.parsed?.y)) {
+                return "";
+              }
               if (datasetConfig?.tooltipFormatter) {
                 return `${datasetConfig.label}: ${datasetConfig.tooltipFormatter(
-                  chartItems[tooltipItem.dataIndex][datasetConfig.dataKey]
+                  point.item[datasetConfig.dataKey]
                 )}`;
               }
               return `${tooltipItem.dataset.label}: ${tooltipItem.formattedValue}`;
@@ -2226,11 +2297,17 @@ function renderChart() {
       },
       scales: {
         x: {
+          type: "linear",
+          min: Number.isFinite(xMin) ? xMin - xPadding : undefined,
+          max: Number.isFinite(xMax) ? xMax + xPadding : undefined,
           ticks: {
             color: "#94a3b8",
             maxRotation: 0,
             autoSkip: true,
             maxTicksLimit: 8,
+            callback(value) {
+              return formatAxisTimestamp(Math.round(Number(value) / 1000), state.selectedRange);
+            },
           },
           grid: {
             color: "rgba(148, 163, 184, 0.12)",
@@ -2419,18 +2496,48 @@ async function autoRefreshProjectCsv() {
 
     const csvText = await response.text();
     const incoming = parseCsv(csvText);
-    const fresh = incoming.filter((row) => row.timestamp > lastTs);
-    if (!fresh.length) {
+    if (!incoming.length) {
       return;
     }
 
-    const merged = state.rows.filter((row) => row.timestamp <= lastTs).concat(fresh);
+    const rangeKey = state.selectedRange;
+    const aggregateBucketSeconds =
+      rangeKey === "6h" || rangeKey === "12h" || rangeKey === "24h"
+        ? 5 * 60
+        : rangeKey === "7d" || rangeKey === "30d"
+          ? 60 * 60
+          : null;
+
+    let merged;
+    if (aggregateBucketSeconds) {
+      // Ganti seluruh bucket yang dikirim ulang (termasuk bucket berjalan yang
+      // nilainya masih berubah) supaya titik lama tidak dobel.
+      const incomingBuckets = new Set(
+        incoming.map((row) => Math.floor(row.timestamp / aggregateBucketSeconds))
+      );
+      const kept = state.rows.filter(
+        (row) => !incomingBuckets.has(Math.floor(row.timestamp / aggregateBucketSeconds))
+      );
+      merged = kept.concat(incoming);
+    } else {
+      const fresh = incoming.filter((row) => row.timestamp > lastTs);
+      if (!fresh.length) {
+        return;
+      }
+      merged = state.rows.filter((row) => row.timestamp <= lastTs).concat(fresh);
+    }
+
     const latestTs = merged.reduce((max, row) => Math.max(max, row.timestamp), 0);
-    const rangeSeconds = getRangeSeconds(state.selectedRange);
+    const rangeSeconds = getRangeSeconds(rangeKey);
     const trimmed = rangeSeconds
       ? merged.filter((row) => row.timestamp >= latestTs - rangeSeconds)
       : merged;
-    trimmed.sort((left, right) => left.timestamp - right.timestamp);
+    trimmed.sort(
+      (left, right) =>
+        left.timestamp - right.timestamp ||
+        String(left.ip).localeCompare(String(right.ip)) ||
+        left.port - right.port
+    );
 
     state.rows = trimmed;
     state.lastSource = "server API";

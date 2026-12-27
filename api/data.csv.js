@@ -3,6 +3,7 @@ const { rateLimit } = require("./_rateLimit");
 const {
   CSV_HEADER,
   RANGE_CONFIG,
+  SOURCE_BUCKET_SECONDS,
   asArrayRows,
   normalizeServerCatalog,
   ensureFreshData,
@@ -64,27 +65,63 @@ module.exports = async (req, res) => {
     const catalog = normalizeServerCatalog(catalogSnap.val() || {});
     let body = CSV_HEADER;
 
-    // Mode delta: cuma kirim snapshot mentah yang lebih baru dari `since`.
+    // Mode delta: cuma kirim data baru yang lebih baru dari `since`.
+    // Range agregat memakai bucket yang sama dengan mode penuh supaya
+    // auto-refresh tidak mencampur snapshot mentah ke grafik agregat.
     if (Number.isFinite(since) && since > 0) {
       if (since >= latestTs) {
         res.status(200).send(body);
         return;
       }
 
+      if (rangeConfig.source === "raw") {
+        const snap = await db
+          .ref("snapshots")
+          .orderByKey()
+          .startAt(String(Math.floor(since) + 1))
+          .endAt(String(latestTs))
+          .limitToLast(DELTA_MAX_SNAPSHOTS)
+          .once("value");
+        const value = snap.val() || {};
+        const keys = sortedNumericKeys(value);
+
+        for (const key of keys) {
+          const rows = asArrayRows(value[String(key)]);
+          for (const row of rows) {
+            const record = decodeRawRow(key, row, catalog.byIdx);
+            if (record) body += toCsvRow(record);
+          }
+        }
+
+        res.status(200).send(body);
+        return;
+      }
+
+      const source = rangeConfig.source; // agg5 / agg60
+      const bucketSeconds = SOURCE_BUCKET_SECONDS[source] || 60;
+      const cutoff = latestTs - rangeConfig.seconds;
+      const startBucket = Math.floor(since / bucketSeconds) * bucketSeconds;
+      const cutoffBucket = Math.floor(cutoff / bucketSeconds) * bucketSeconds;
+      const latestBucket = Math.floor(latestTs / bucketSeconds) * bucketSeconds;
+
+      // Ambil dari cutoff supaya pemilihan step/phase sama dengan mode penuh.
       const snap = await db
-        .ref("snapshots")
+        .ref(source)
         .orderByKey()
-        .startAt(String(Math.floor(since) + 1))
-        .endAt(String(latestTs))
-        .limitToLast(DELTA_MAX_SNAPSHOTS)
+        .startAt(String(cutoffBucket))
+        .endAt(String(latestBucket))
         .once("value");
       const value = snap.val() || {};
-      const keys = sortedNumericKeys(value);
+      const allKeys = sortedNumericKeys(value);
+      const selectedKeys = new Set(selectBucketKeys(allKeys, rangeConfig));
 
-      for (const key of keys) {
+      for (const key of allKeys) {
+        if (!selectedKeys.has(key)) continue;
+        if (Number(key) < startBucket) continue;
+        const rowTimestamp = key === latestBucket ? latestTs : key;
         const rows = asArrayRows(value[String(key)]);
         for (const row of rows) {
-          const record = decodeRawRow(key, row, catalog.byIdx);
+          const record = decodeAggregateRow(rowTimestamp, row, catalog.byIdx);
           if (record) body += toCsvRow(record);
         }
       }
