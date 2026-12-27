@@ -1,12 +1,12 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_4">
-  <link rel="stylesheet" href="world.css?v=20261227_4">
+  <link rel="stylesheet" href="style.css?v=20261227_5">
+  <link rel="stylesheet" href="world.css?v=20261227_5">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -84,7 +84,7 @@
 <body>
   <div id="loadingOverlay" class="loading-overlay" aria-hidden="true">
     <div class="loading-card">
-      <strong>Refreshing data…</strong>
+      <strong>Refreshing dataâ€¦</strong>
       <span>Mohon tunggu sebentar</span>
     </div>
   </div>
@@ -122,14 +122,14 @@
         <div class="world-pulse-stats">
           <div><span class="status-label">SERVER AKTIF</span><strong id="worldActive">0</strong></div>
           <div><span class="status-label">Jam WIB</span><strong id="worldClock">--.-- WIB</strong></div>
-          <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">—</strong></div>
+          <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">â€”</strong></div>
         </div>
       </div>
       <div class="world-main-grid">
         <div class="world-map-card">
           <div class="world-card-head">
             <span class="panel-label">ISSG MARKET MAP</span>
-            <span id="worldMapMeta" class="world-meta">—</span>
+            <span id="worldMapMeta" class="world-meta">â€”</span>
           </div>
           <div id="worldMap" class="world-map" role="img" aria-label="Peta pasar server ISSG"></div>
           <div id="worldMapTip" class="world-map-tip" hidden></div>
@@ -137,7 +137,24 @@
         <aside class="world-events-card">
           <div class="world-card-head">
             <span class="panel-label">ISSG NEWSWIRE</span>
-            <span id="worldEventsMeta" class="world-meta">0 peristiwa</span>
+            <span id="worldEventsMeta" class="world-meta">0 berita</span>
+          </div>
+          <div class="news-toolbar">
+            <div id="newsTabs" class="news-tabs" role="tablist" aria-label="Filter berita">
+              <button type="button" class="news-tab is-active" data-news-tab="flash">FLASH</button>
+              <button type="button" class="news-tab" data-news-tab="all">ALL</button>
+              <button type="button" class="news-tab" data-news-tab="pinned">&#9733; SERVER SAYA</button>
+            </div>
+            <div class="news-filters">
+              <select id="newsTypeFilter" class="news-filter" aria-label="Filter jenis berita">
+                <option value="">Semua jenis</option>
+              </select>
+              <select id="newsHourFilter" class="news-filter" aria-label="Filter jam">
+                <option value="">Semua jam</option>
+              </select>
+              <input id="newsServerFilter" class="news-filter news-server-input" type="search" placeholder="kode server" maxlength="10" aria-label="Filter kode server">
+              <button type="button" id="newsCopyBrief" class="action-button news-copy-button">Copy Brief</button>
+            </div>
           </div>
           <div id="worldEvents" class="world-events"></div>
         </aside>
@@ -157,7 +174,7 @@
         <div class="world-balance-card" id="worldBalance">
           <div class="world-card-head">
             <span class="panel-label">KONSENTRASI PASAR</span>
-            <span id="worldGiniBadge" class="world-meta">—</span>
+            <span id="worldGiniBadge" class="world-meta">â€”</span>
           </div>
           <p id="worldTop3Line" class="world-balance-line">Belum ada data.</p>
           <div class="world-movers">
@@ -174,7 +191,7 @@
         <div class="world-rhythm-card" id="worldRhythm">
           <div class="world-card-head">
             <span class="panel-label">PEAK HOURS (HEATMAP)</span>
-            <span id="worldRhythmMeta" class="world-meta">7 hari · blok 2 jam WIB</span>
+            <span id="worldRhythmMeta" class="world-meta">7 hari Â· blok 2 jam WIB</span>
           </div>
           <div id="worldHeatmap" class="world-heatmap"></div>
           <p id="worldRhythmSummary" class="world-rhythm-summary"></p>
