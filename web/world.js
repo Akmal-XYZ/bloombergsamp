@@ -238,9 +238,9 @@
         const afterValue = safeInt(entry.value);
         const diff = afterValue - beforeValue;
         if (diff >= 25 && (beforeValue <= 0 || diff / beforeValue >= 0.15)) {
-          addEvent("lonjakan", entry.id, cur.timestamp, `${entry.name} kedatangan ${fmtInt(diff)} penduduk`);
+          addEvent("lonjakan", entry.id, cur.timestamp, `${entry.name} kedatangan ${fmtInt(diff)} pemain`);
         } else if (diff <= -25 && beforeValue > 0 && -diff / beforeValue >= 0.15) {
-          addEvent("jatuh", entry.id, cur.timestamp, `${entry.name} kehilangan ${fmtInt(Math.abs(diff))} penduduk`);
+          addEvent("jatuh", entry.id, cur.timestamp, `${entry.name} kehilangan ${fmtInt(Math.abs(diff))} pemain`);
         }
       });
 
@@ -312,9 +312,9 @@
         }
       });
 
-      // 6. Rekor: total dunia mencapai tertinggi baru dalam rentang (minimal 8 titik).
+      // 6. Rekor: total ISSG mencapai tertinggi baru dalam rentang (minimal 8 titik).
       if (index >= 7 && cur.total > maxTotal) {
-        addEvent("rekor", null, cur.timestamp, `Dunia mencapai rekor ${fmtInt(cur.total)} pemain`);
+        addEvent("rekor", null, cur.timestamp, `ISSG mencapai rekor ${fmtInt(cur.total)} pemain`);
       }
       maxTotal = Math.max(maxTotal, cur.total);
       prev = cur;
@@ -341,23 +341,23 @@
     const metrics = computeSeriesMetrics(points, rangeKey);
     const latest = points[points.length - 1].v;
     if (!(metrics.max > 0)) {
-      return "Dunia tenang";
+      return "Traffic stabil";
     }
     if (latest >= 0.95 * metrics.max) {
-      return "Dunia sedang di puncak ramai";
+      return "ISSG sedang peak";
     }
     if (latest <= 1.08 * metrics.min) {
-      return "Dunia sedang sunyi";
+      return "ISSG sedang sepi";
     }
     const rate = Number.isFinite(metrics.rate) ? metrics.rate : 0;
     const threshold = (metrics.median || 0) * 0.03;
     if (rate > threshold) {
-      return "Dunia sedang bangun";
+      return "Traffic naik";
     }
     if (rate < -threshold) {
-      return "Dunia mulai tidur";
+      return "Traffic turun";
     }
-    return "Dunia tenang";
+    return "Traffic stabil";
   }
 
   function getPulseStatusAt(model, index) {
@@ -375,13 +375,13 @@
   }
 
   function getPulseTone(status) {
-    if (status === "Dunia sedang di puncak ramai") {
+    if (status === "ISSG sedang peak") {
       return "is-peak";
     }
-    if (status === "Dunia sedang bangun") {
+    if (status === "Traffic naik") {
       return "is-up";
     }
-    if (status === "Dunia sedang sunyi" || status === "Dunia mulai tidur") {
+    if (status === "ISSG sedang sepi" || status === "Traffic turun") {
       return "is-dim";
     }
     return "is-neutral";
@@ -613,7 +613,7 @@
       maxAvg,
       summary:
         busy && quiet
-          ? `Dunia paling ramai ${describe(busy)}, paling sunyi ${describe(quiet)}.`
+          ? `ISSG paling ramai ${describe(busy)}, paling sunyi ${describe(quiet)}.`
           : "",
     };
   }
@@ -830,7 +830,7 @@
     }
     if (playBtn) {
       playBtn.disabled = count < 2;
-      playBtn.textContent = worldState.playing ? "Jeda" : "Putar";
+      playBtn.textContent = worldState.playing ? "Jeda" : "Play";
       playBtn.setAttribute("aria-pressed", worldState.playing ? "true" : "false");
     }
     if (labelEl) {
@@ -878,11 +878,11 @@
     const players = slice.players;
     if (meta) {
       meta.textContent = players.length
-        ? `${fmtInt(players.length)} wilayah · ${fmtInt(slice.total)} pemain`
+        ? `${fmtInt(players.length)} server · ${fmtInt(slice.total)} pemain`
         : "Belum ada data";
     }
     if (!players.length) {
-      showMapEmpty(container, "Belum ada penduduk untuk dipetakan.");
+      showMapEmpty(container, "Belum ada pemain untuk dipetakan.");
       return;
     }
 
@@ -968,7 +968,7 @@
       if (item.isOthers) {
         const share = slice.total > 0 ? (item.value / slice.total) * 100 : 0;
         const lines = [
-          `${fmtInt(item.count)} wilayah`,
+          `${fmtInt(item.count)} server`,
           `Total ${fmtInt(item.value)} pemain`,
           `Pangsa ${fmtDec1(share)}%`,
         ];
@@ -1071,10 +1071,10 @@
         const total = slice.total;
         const top3Value = slice.players.slice(0, 3).reduce((sum, entry) => sum + entry.value, 0);
         if (!(total > 0) || !slice.players.length) {
-          lineEl.textContent = "Belum ada penduduk untuk dihitung.";
+          lineEl.textContent = "Belum ada pemain untuk dihitung.";
         } else {
           const k = clamp(Math.round((top3Value / total) * 10), 0, 10);
-          lineEl.textContent = `Dari 10 penduduk, ${k} tinggal di 3 wilayah teratas.`;
+          lineEl.textContent = `${k} dari 10 pemain ada di 3 server teratas.`;
         }
       }
     }

@@ -93,7 +93,7 @@
       <div>
         <p class="eyebrow">LOCAL-FIRST ANALYTICS</p>
         <h1>SA-MP Server Monitor</h1>
-        <p class="subhead">Bloomberg-style tracking for live server populations and historical movement.</p>
+        <p class="subhead">Terminal pemantauan server SA-MP Indonesia: live, historis, dan analisis.</p>
       </div>
       <div class="actions">
         <button id="refreshButton" class="action-button">Refresh Data</button>
@@ -102,11 +102,11 @@
       </div>
     </header>
 
-    <section id="worldPanel" class="panel world-panel" aria-label="Pantauan Dunia">
+    <section id="worldPanel" class="panel world-panel" aria-label="ISSG Live Monitor">
       <div class="world-head">
         <div>
-          <span class="panel-label">Pantauan Dunia</span>
-          <h2>Ruang Pantau Dunia SA-MP</h2>
+          <span class="panel-label">ISSG LIVE MONITOR</span>
+          <h2>Terminal Pemantauan Server SA-MP Indonesia</h2>
         </div>
         <div class="world-head-actions">
           <span class="world-signal"><i class="world-pulse-dot" aria-hidden="true"></i><span id="worldSignalText">Menunggu sinyal</span></span>
@@ -115,28 +115,28 @@
       </div>
       <div class="world-pulse" id="worldPulse">
         <div class="world-pulse-main">
-          <span class="status-label">Penduduk Dunia</span>
+          <span class="status-label">ISSG | TOTAL PEMAIN</span>
           <strong id="worldPopulation" class="world-population">0</strong>
           <span id="worldPulseStatus" class="world-pulse-status">Menunggu sinyal</span>
         </div>
         <div class="world-pulse-stats">
-          <div><span class="status-label">Wilayah Aktif</span><strong id="worldActive">0</strong></div>
+          <div><span class="status-label">SERVER AKTIF</span><strong id="worldActive">0</strong></div>
           <div><span class="status-label">Jam WIB</span><strong id="worldClock">--.-- WIB</strong></div>
-          <div><span class="status-label">Sinyal Terakhir</span><strong id="worldLastSignal">—</strong></div>
+          <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">—</strong></div>
         </div>
       </div>
       <div class="world-main-grid">
         <div class="world-map-card">
           <div class="world-card-head">
-            <span class="panel-label">Peta Wilayah</span>
+            <span class="panel-label">ISSG MARKET MAP</span>
             <span id="worldMapMeta" class="world-meta">—</span>
           </div>
-          <div id="worldMap" class="world-map" role="img" aria-label="Peta wilayah server"></div>
+          <div id="worldMap" class="world-map" role="img" aria-label="Peta pasar server ISSG"></div>
           <div id="worldMapTip" class="world-map-tip" hidden></div>
         </div>
         <aside class="world-events-card">
           <div class="world-card-head">
-            <span class="panel-label">Siaran Peristiwa</span>
+            <span class="panel-label">ISSG NEWSWIRE</span>
             <span id="worldEventsMeta" class="world-meta">0 peristiwa</span>
           </div>
           <div id="worldEvents" class="world-events"></div>
@@ -144,11 +144,11 @@
       </div>
       <div class="world-time world-extra" id="worldTime">
         <div class="world-card-head">
-          <span class="panel-label">Putar Waktu</span>
+          <span class="panel-label">REPLAY</span>
           <strong id="worldTimeLabel" class="world-time-label">Langsung</strong>
         </div>
         <div class="world-time-controls">
-          <button id="worldPlayBtn" class="action-button world-play-button" type="button">Putar</button>
+          <button id="worldPlayBtn" class="action-button world-play-button" type="button">Play</button>
           <input id="worldSlider" class="world-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Putar waktu">
         </div>
         <p id="worldGapNotice" class="world-gap-notice" hidden></p>
@@ -156,24 +156,24 @@
       <div class="world-lower world-extra">
         <div class="world-balance-card" id="worldBalance">
           <div class="world-card-head">
-            <span class="panel-label">Keseimbangan Kekuatan</span>
+            <span class="panel-label">KONSENTRASI PASAR</span>
             <span id="worldGiniBadge" class="world-meta">—</span>
           </div>
           <p id="worldTop3Line" class="world-balance-line">Belum ada data.</p>
           <div class="world-movers">
             <div>
-              <span class="status-label">Paling Bertambah</span>
+              <span class="status-label">TOP GAINERS</span>
               <ul id="worldGainers" class="world-mover-list"></ul>
             </div>
             <div>
-              <span class="status-label">Paling Menyusut</span>
+              <span class="status-label">TOP LOSERS</span>
               <ul id="worldLosers" class="world-mover-list"></ul>
             </div>
           </div>
         </div>
         <div class="world-rhythm-card" id="worldRhythm">
           <div class="world-card-head">
-            <span class="panel-label">Ritme Manusia</span>
+            <span class="panel-label">PEAK HOURS (HEATMAP)</span>
             <span id="worldRhythmMeta" class="world-meta">7 hari · blok 2 jam WIB</span>
           </div>
           <div id="worldHeatmap" class="world-heatmap"></div>
@@ -258,13 +258,13 @@
     <section class="panel insights-panel">
       <div class="panel-head">
         <div>
-          <span id="insightPanelLabel" class="panel-label">Berkas Wilayah</span>
+          <span id="insightPanelLabel" class="panel-label">SERVER INTELLIGENCE</span>
           <h2>Ringkasan Analis</h2>
         </div>
       </div>
       <ul id="insightHeadlines" class="headline-list"></ul>
       <p id="insightSummary" class="insight-summary">
-        Pilih server atau Berkas Dunia untuk melihat ringkasan kondisi, pola, dan kesehatan datanya.
+        Pilih server atau ISSG Intelligence untuk melihat ringkasan kondisi, pola, dan kesehatan datanya.
       </p>
       <div id="insightCards" class="insight-grid">
         <article class="insight-card">

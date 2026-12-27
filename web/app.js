@@ -120,9 +120,9 @@ const INSIGHT_COPY = {
       "off_lama": {
         "tone": "down",
         "variants": [
-          "Offline {offNow}. Wilayah ini gelap sejak {lastSeen}.",
+          "Offline {offNow}. Server ini gelap sejak {lastSeen}.",
           "Sudah {offNow} tidak merespons. Bisa jadi maintenance.",
-          "Mati cukup lama ({offNow}). Penduduknya tidak bisa masuk selama itu."
+          "Mati cukup lama ({offNow}). Pemainnya tidak bisa masuk selama itu."
         ]
       },
       "off_baru": {
@@ -183,7 +183,7 @@ const INSIGHT_COPY = {
         "variants": [
           "{latest} {unit}, praktis di puncak rentang ({max}). Waktu yang pas memantau beban dan antrean.",
           "Sedang di titik teratas {range}.",
-          "Nyaris rekor rentang ini. Wilayah sedang padat-padatnya."
+          "Nyaris rekor rentang ini. Server sedang padat-padatnya."
         ]
       },
       "atas": {
@@ -244,7 +244,7 @@ const INSIGHT_COPY = {
         "variants": [
           "Naik {delta} ({first} → {latest}) dan masih menanjak sekitar {rate}/jam.",
           "Arus masuk belum berhenti: {rate}/jam di segmen terakhir, total {deltaPct}.",
-          "Tumbuh {deltaPct}. Penduduknya terus bertambah di rentang ini."
+          "Tumbuh {deltaPct}. Pemainnya terus bertambah di rentang ini."
         ]
       },
       "naik_tertahan": {
@@ -470,7 +470,7 @@ const INSIGHT_COPY = {
       "nol": {
         "tone": "tie",
         "variants": [
-          "Pernah 0 pemain pada {minTime}. Wilayahnya sempat kosong.",
+          "Pernah 0 pemain pada {minTime}. Servernya sempat kosong.",
           "Sempat kosong total ({minTime}).",
           "Angka 0 tercatat saat status online. Layak diperiksa."
         ]
@@ -549,7 +549,7 @@ const INSIGHT_COPY = {
         "variants": [
           "{window} jadi jam ramai di {hit} dari {days} hari. Cocok untuk jadwal tetap.",
           "Pola berulang: {hit}/{days} hari puncaknya di sekitar {window}.",
-          "Menjelang {window} penduduk biasanya berkumpul."
+          "Menjelang {window} pemain biasanya berkumpul."
         ]
       },
       "berpindah": {
@@ -703,7 +703,7 @@ const INSIGHT_COPY = {
       "hampir": {
         "tone": "tie",
         "variants": [
-          "{occ}% terisi, sisa {free}. Wilayahnya mulai sesak.",
+          "{occ}% terisi, sisa {free}. Servernya mulai sesak.",
           "Ruang menipis: {free} slot lagi.",
           "Mendekati batas slot yang dilaporkan."
         ]
@@ -727,7 +727,7 @@ const INSIGHT_COPY = {
       "longgar": {
         "tone": "neutral",
         "variants": [
-          "{occ}% terisi. Masih banyak ruang untuk penduduk baru.",
+          "{occ}% terisi. Masih banyak ruang untuk pemain baru.",
           "Masih {free} slot kosong.",
           "Puncak rentang hanya {peakOcc}%. Kapasitas lebih dari cukup."
         ]
@@ -737,7 +737,7 @@ const INSIGHT_COPY = {
         "variants": [
           "Terisi {occ}% ({latest} dari {cap}).",
           "Sebagian besar slot kosong. Angka slot besar tidak menambah pemain.",
-          "Ruang sangat luas dibanding penduduknya."
+          "Ruang sangat luas dibanding pemainnya."
         ]
       }
     }
@@ -766,7 +766,7 @@ const INSIGHT_COPY = {
         "variants": [
           "Pemain naik {srvPct}, tapi server lain {restPct}. Pangsa {share0}% → {share}%.",
           "Naik, namun pasar naik lebih kencang. Porsi menyusut.",
-          "Tambahan penduduk dunia lebih banyak mengalir ke tempat lain."
+          "Tambahan pemain ISSG lebih banyak mengalir ke server lain."
         ]
       },
       "tahan": {
@@ -851,7 +851,7 @@ const INSIGHT_COPY = {
         "variants": [
           "{dn} server turun vs {up} naik. Pelemahan menyebar.",
           "Penurunan paling besar {topName} ({topDiff}), tapi bukan sendirian.",
-          "Seluruh dunia mendingin, bisa jadi karena jam sepi."
+          "Seluruh ISSG mendingin, bisa jadi karena jam sepi."
         ]
       }
     }
@@ -4371,11 +4371,11 @@ function renderInsights() {
 
   if (elements.insightPanelLabel) {
     if (!selectedSeries) {
-      elements.insightPanelLabel.textContent = "Berkas Wilayah";
+      elements.insightPanelLabel.textContent = "SERVER INTELLIGENCE";
     } else if (selectedSeries.type === "issg") {
-      elements.insightPanelLabel.textContent = "Berkas Dunia";
+      elements.insightPanelLabel.textContent = "ISSG INTELLIGENCE";
     } else {
-      elements.insightPanelLabel.textContent = "Berkas Wilayah";
+      elements.insightPanelLabel.textContent = "SERVER INTELLIGENCE";
     }
   }
 

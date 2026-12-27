@@ -1,4 +1,4 @@
-/* Pantauan Dunia — layar utama SA-MP Server Monitor */
+/* ISSG Live Monitor - layar utama SA-MP Server Monitor */
 
 .world-panel {
   position: relative;
@@ -62,7 +62,7 @@
   }
 }
 
-/* 1. Denyut Dunia */
+/* 1. ISSG Pulse */
 .world-pulse {
   display: flex;
   justify-content: space-between;
@@ -132,7 +132,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Kartu umum layar dunia */
+/* Kartu umum layar ISSG */
 .world-map-card,
 .world-events-card,
 .world-time,
@@ -169,7 +169,7 @@
   line-height: 1.5;
 }
 
-/* 2. Peta Wilayah */
+/* 2. ISSG Market Map */
 .world-main-grid {
   display: grid;
   grid-template-columns: minmax(0, 2.1fr) minmax(260px, 1fr);
