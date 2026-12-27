@@ -567,6 +567,14 @@ const INSIGHT_COPY = {
           "Gelombang tertinggi di {window}. Cek di 7 Hari apakah berulang.",
           "Puncak periode ini {window}; satu periode belum membuktikan kebiasaan."
         ]
+      },
+      "hari_ini": {
+        "tone": "neutral",
+        "variants": [
+          "Jam ramai hari ini: {window} (rata-rata {winAvg}), {lift}% di atas rata-rata hari ini.",
+          "Hari ini paling ramai sekitar {window}. Data baru satu hari, belum bisa disebut pola.",
+          "Puncak hari ini {window} dengan rata-rata {winAvg} pemain. Pola tetap butuh beberapa hari lagi."
+        ]
       }
     }
   },
@@ -948,6 +956,9 @@ const state = {
   remoteLeaderboard: null,
   autoRefreshTick: 0,
   chart: null,
+  weekRows: [],
+  weekSnapshots: [],
+  weekFetchedAt: 0,
 };
 
 const elements = {
@@ -1170,7 +1181,7 @@ function clamp(value, min, max) {
 function formatDuration(seconds) {
   const totalSeconds = Math.max(0, Math.round(Number(seconds) || 0));
   if (!totalSeconds) {
-    return "0m";
+    return "0 mnt";
   }
 
   const days = Math.floor(totalSeconds / 86400);
@@ -1178,12 +1189,12 @@ function formatDuration(seconds) {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
 
   if (days > 0) {
-    return `${days}d ${hours}h`;
+    return hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`;
   }
   if (hours > 0) {
-    return `${hours}h ${minutes}m`;
+    return minutes > 0 ? `${hours} jam ${minutes} mnt` : `${hours} jam`;
   }
-  return `${Math.max(1, minutes)}m`;
+  return `${Math.max(1, minutes)} mnt`;
 }
 
 function formatSignedPercent(value) {
@@ -2070,41 +2081,48 @@ function computeCompareModel(server, latestTimestamp) {
   const entriesInRange = filterEntriesByLastDays(server?.entries || [], latestTimestamp, windowDays);
   const populationResult = getPopulationEntries(entriesInRange);
   const populationEntries = populationResult.entries;
-  const first = populationEntries[0] || null;
-  const last = populationEntries.length ? populationEntries[populationEntries.length - 1] : null;
-  const values = populationEntries.map((entry) => Number(entry.onlinePlayers)).filter((value) => Number.isFinite(value));
-
-  const sampleCount = values.length;
-  const spanDaysRaw = first && last ? (last.timestamp - first.timestamp) / (24 * 60 * 60) : 0;
-  const spanDays = Number.isFinite(spanDaysRaw) ? Math.max(spanDaysRaw, 0) : 0;
-  const coverageLabel = sampleCount
-    ? `Data: ${sampleCount} sampel | ${Math.min(30, Math.max(1, Math.round(spanDays || 1)))} / 30 hari`
+  const points = populationEntries
+    .map((entry) => ({
+      t: Number(entry.timestamp),
+      v: Number(entry.onlinePlayers),
+      cap: Math.max(0, Number(entry.maxplayers) || 0),
+    }))
+    .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v));
+  const metrics = computeSeriesMetrics(points, "30d");
+  const spanSeconds = metrics.n > 1 ? Math.max(0, metrics.lastTs - metrics.sinceTs) : 0;
+  const spanHours = spanSeconds / 3600;
+  const spanDays = spanSeconds / 86400;
+  const fullDay = spanDays >= 2;
+  const coverageLabel = metrics.n
+    ? fullDay
+      ? `Data ${fmtInt(metrics.n)} sampel | ${fmtDec1(Math.min(30, spanDays))} / 30 hari`
+      : `Data baru ${Math.max(1, Math.round(spanHours))} jam`
     : "Data: belum cukup";
 
-  const avg = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-  const peak = values.length ? Math.max(...values) : null;
-  const floor = values.length ? Math.min(...values) : null;
-  const speedPerDay =
-    first && last && Number.isFinite(first.onlinePlayers) && Number.isFinite(last.onlinePlayers) && spanDays > 0
-      ? (Number(last.onlinePlayers) - Number(first.onlinePlayers)) / spanDays
-      : null;
-  const deviation = values.length ? computeStandardDeviation(values) : null;
-  const stability =
-    avg && Number.isFinite(avg) && avg > 0 && deviation !== null && Number.isFinite(deviation)
-      ? (deviation / avg) * 100
-      : null;
+  const avg = metrics.n ? metrics.mean : null;
+  const peak = metrics.n ? metrics.max : null;
+  const floor = metrics.n ? metrics.min : null;
+  const speedPerDay = fullDay && metrics.n > 1 && spanDays > 0 ? metrics.delta / spanDays : null;
+  const spanChange = !fullDay && metrics.n > 1 ? metrics.delta : null;
+  const spanChangeLabel = !fullDay && metrics.n > 1 ? `${fmtSignedInt(metrics.delta)} dalam ${formatDuration(spanSeconds)}` : null;
+  const stability = metrics.vol !== null && Number.isFinite(metrics.vol) ? metrics.vol : null;
 
   return {
     coverageLabel,
     populationMode: populationResult.mode,
+    fullDay,
+    spanHours,
     metrics: {
       speedPerDay,
+      spanChange,
+      spanChangeLabel,
       avg,
       peak,
       floor,
       stability,
       maxplayers: Number(server?.latest?.maxplayers ?? 0),
     },
+    raw: metrics,
   };
 }
 
@@ -2112,10 +2130,10 @@ function formatCompareValue(value, { decimals = 0 } = {}) {
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return "N/A";
   }
-  if (decimals > 0) {
-    return Number(value).toFixed(decimals);
-  }
-  return formatNumber(Math.round(Number(value)));
+  return new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(Number(value));
 }
 
 function getCompareTone(aValue, bValue, higherIsBetter) {
@@ -2168,7 +2186,7 @@ function renderCompare() {
     { key: "avg", label: "Rata-rata player", higherIsBetter: true, decimals: 0 },
     { key: "peak", label: "Tertinggi (peak)", higherIsBetter: true, decimals: 0 },
     { key: "floor", label: "Terendah (floor)", higherIsBetter: true, decimals: 0 },
-    { key: "stability", label: "Stabilitas (naik-turun %)", higherIsBetter: false, decimals: 2 },
+    { key: "stability", label: "Stabilitas (naik-turun %, gap-aware)", higherIsBetter: false, decimals: 2 },
     { key: "maxplayers", label: "Max player (capacity)", higherIsBetter: true, decimals: 0 },
   ];
 
@@ -2181,9 +2199,23 @@ function renderCompare() {
   rows.forEach((row) => {
     const aValue = modelA.metrics[row.key];
     const bValue = modelB.metrics[row.key];
-    const tones = getCompareTone(aValue, bValue, row.higherIsBetter);
-    const aText = formatCompareValue(aValue, { decimals: row.decimals });
-    const bText = formatCompareValue(bValue, { decimals: row.decimals });
+    const baseTones = getCompareTone(aValue, bValue, row.higherIsBetter);
+    const tones = { a: baseTones.a, b: baseTones.b };
+    let aText;
+    let bText;
+    const isShortSpan = row.key === "speedPerDay" && (!modelA.fullDay || !modelB.fullDay);
+    if (isShortSpan) {
+      const aToneValue = modelA.fullDay ? aValue : modelA.metrics.spanChange;
+      const bToneValue = modelB.fullDay ? bValue : modelB.metrics.spanChange;
+      const spanTones = getCompareTone(aToneValue, bToneValue, row.higherIsBetter);
+      aText = modelA.fullDay ? formatCompareValue(aValue, { decimals: row.decimals }) : modelA.metrics.spanChangeLabel || "Data belum cukup";
+      bText = modelB.fullDay ? formatCompareValue(bValue, { decimals: row.decimals }) : modelB.metrics.spanChangeLabel || "Data belum cukup";
+      tones.a = aToneValue === null || aToneValue === undefined ? "neutral" : spanTones.a;
+      tones.b = bToneValue === null || bToneValue === undefined ? "neutral" : spanTones.b;
+    } else {
+      aText = formatCompareValue(aValue, { decimals: row.decimals });
+      bText = formatCompareValue(bValue, { decimals: row.decimals });
+    }
 
     gridCells.push(`<div class="compare-label">${escapeHtml(row.label)}</div>`);
     gridCells.push(`<div class="compare-value ${tones.a}">${escapeHtml(aText)}</div>`);
@@ -2364,6 +2396,97 @@ function getPeriodKey(latestTs, rangeKey) {
     return dateKey;
   }
   return `${dateKey}-${getDateParts(latestTs).hour}`;
+}
+
+function getWibDateKey(unixSeconds) {
+  const parts = getDateParts(unixSeconds);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function getYesterdayComparator({ ts, value, serverId }) {
+  const snapshots = state.weekSnapshots || [];
+  if (!snapshots.length || !Number.isFinite(Number(ts)) || !Number.isFinite(Number(value))) {
+    return { available: false, text: "vs jam yang sama kemarin: belum ada pembanding" };
+  }
+  const target = Number(ts) - 86400;
+  let best = null;
+  let bestDistance = Infinity;
+  snapshots.forEach((snapshot) => {
+    const distance = Math.abs(snapshot.timestamp - target);
+    if (distance <= 3600 && distance < bestDistance) {
+      let candidate;
+      if (serverId) {
+        const entry = (snapshot.entries || []).find((row) => `${row.ip}:${row.port}` === serverId);
+        candidate = entry ? Number(entry.onlinePlayers) : NaN;
+      } else {
+        candidate = Number(snapshot.totalPlayers);
+      }
+      if (Number.isFinite(candidate) && candidate > 0) {
+        best = { timestamp: snapshot.timestamp, value: candidate };
+        bestDistance = distance;
+      }
+    }
+  });
+  if (!best) {
+    return { available: false, text: "vs jam yang sama kemarin: belum ada pembanding" };
+  }
+  const pct = ((Number(value) - best.value) / best.value) * 100;
+  return {
+    available: true,
+    yesterdayValue: best.value,
+    yesterdayTs: best.timestamp,
+    pct,
+    text: `vs jam yang sama kemarin: ${fmtSignedPct(pct)}`,
+  };
+}
+
+function getIssgDeltaInfo(rangeKey) {
+  const rangeSnapshots = filterByRange(state.snapshots || [], rangeKey);
+  if (!rangeSnapshots.length) {
+    return { sinceTs: 0, sinceLabel: "", baselineTs: 0, delta: 0, pct: null };
+  }
+  const latest = rangeSnapshots[rangeSnapshots.length - 1];
+  const baselineIndex = getBaselineIndexForRange(rangeSnapshots, rangeKey);
+  const baseline = baselineIndex >= 0 ? rangeSnapshots[baselineIndex] : latest;
+  const latestValue = Number(latest.totalPlayers) || 0;
+  const baselineValue = Number(baseline.totalPlayers) || 0;
+  return {
+    sinceTs: baseline.timestamp,
+    sinceLabel: fmtWibTime(baseline.timestamp),
+    baselineTs: baseline.timestamp,
+    delta: latestValue - baselineValue,
+    pct: baselineValue > 0 ? ((latestValue - baselineValue) / baselineValue) * 100 : null,
+  };
+}
+
+function getMonthlyRecordForServer(serverId) {
+  const months = state.availableLeaderboardMonths || [];
+  if (!months.length || !serverId) {
+    return null;
+  }
+  const monthKey = months[months.length - 1];
+  const rows = state.monthlyLeaderboardByMonth.get(monthKey) || [];
+  const found = rows.find((item) => item.id === serverId);
+  const peak = Number(found?.peakPlayers);
+  return Number.isFinite(peak) && peak > 0 ? peak : null;
+}
+
+function getMonthlyRecordForIssg() {
+  const snapshots = state.snapshots || [];
+  if (snapshots.length < 2) {
+    return null;
+  }
+  const latestTs = snapshots[snapshots.length - 1].timestamp;
+  const monthKey = getWibDateKey(latestTs).slice(0, 7);
+  const monthPoints = snapshots.filter((snapshot) => getWibDateKey(snapshot.timestamp).slice(0, 7) === monthKey);
+  if (monthPoints.length < 2) {
+    return null;
+  }
+  const spanSeconds = monthPoints[monthPoints.length - 1].timestamp - monthPoints[0].timestamp;
+  if (spanSeconds < 12 * 3600 * 1000) {
+    return null;
+  }
+  return monthPoints.reduce((max, snapshot) => Math.max(max, Number(snapshot.totalPlayers) || 0), 0) || null;
 }
 
 function fnv1a(text) {
@@ -2964,6 +3087,8 @@ function computePeakStats(points, rangeKey, metrics = null) {
     branch = "kasar";
   } else if (cov < 60) {
     branch = "sementara";
+  } else if (dayBuckets.size <= 1) {
+    branch = "hari_ini";
   } else if (lift < 15) {
     branch = "datar";
   } else if (days >= 3 && hit / days >= 0.7) {
@@ -3014,7 +3139,7 @@ function buildInsightSeries(selectedSeries, rangeKey) {
   const metrics = computeSeriesMetrics(points, rangeKey);
   const subject =
     selectedSeries.type === "issg"
-      ? "Dunia SA-MP"
+      ? "ISSG"
       : truncateText(selectedSeries.label || selectedSeries.id || "Server", 32);
 
   return {
@@ -3082,6 +3207,7 @@ function getSeriesCommonData(ctx) {
     hours: fmtDec1(metrics.validSec / 3600),
     rangeHours: fmtDec1(spanSeconds / 3600),
     since: fmtWibShort(metrics.sinceTs),
+    sinceTime: metrics.n ? fmtWibTime(metrics.sinceTs) : "-",
     latest: metrics.n ? fmtInt(metrics.latest) : undefined,
     first: metrics.n ? fmtInt(metrics.first) : undefined,
   };
@@ -3371,10 +3497,13 @@ function classifyHigh(ctx) {
     const threshold = 0.95 * metrics.max;
     near = metrics.pts.filter((point) => point.v >= threshold).length;
   }
+  const monthlyRecord = ctx.monthlyRecord ?? null;
   const data = {
     ...common,
     max: metrics.n ? fmtInt(metrics.max) : undefined,
     maxTime: fmtWibShort(metrics.maxTs),
+    rec: monthlyRecord ? fmtInt(monthlyRecord) : "belum ada",
+    recValue: monthlyRecord,
     near: fmtInt(near),
     drawdownPct: fmtDec1(metrics.drawdownPct),
     abovePeak: fmtInt(Math.max(0, metrics.max - metrics.latest)),
@@ -3442,6 +3571,7 @@ function classifyPeak(ctx) {
     konsisten: "up",
     berpindah: "tie",
     tunggal: "neutral",
+    hari_ini: "neutral",
   };
   const data = { ...common };
   let value = "—";
@@ -3951,7 +4081,12 @@ function buildInsights(selectedSeries) {
   });
 
   const peakStats = computePeakStats(built.points, rangeKey, metrics);
+  const monthlyRecord =
+    selectedSeries.type === "issg"
+      ? getMonthlyRecordForIssg()
+      : getMonthlyRecordForServer(selectedSeries.id);
   const ctx = {
+    monthlyRecord,
     selectedSeries,
     seriesId: selectedSeries.id,
     rangeKey,
@@ -4053,8 +4188,18 @@ function buildInsights(selectedSeries) {
         ? copyCard.overrideVariants
         : branchCopy.variants;
     const seed = `${ctx.seriesId}|${rangeKey}|${key}|${result.branch}|${periodKey}`;
-    const detailRaw = pickVariant(seed, variants, result.data);
-    const detail = truncateDetail(detailRaw, 170);
+    let detailRaw = pickVariant(seed, variants, result.data);
+    if (key === "high") {
+      const recText = monthlyRecord ? fmtInt(monthlyRecord) : "belum ada";
+      detailRaw = `Peak rentang ${fmtInt(metrics.max)} | Record bulan ini ${recText}. ${detailRaw}`;
+    }
+    let detail = truncateDetail(detailRaw, 170);
+    if (!/\d/.test(detail)) {
+      const valueText = String(result.value ?? "");
+      detail = /\d/.test(valueText)
+        ? truncateDetail(`${valueText}. ${detailRaw}`, 170)
+        : truncateDetail(`${fmtInt(metrics.n)} sampel terekam. ${detailRaw}`, 170);
+    }
     const title = branchCopy.title || copyCard.title || key;
     return {
       key,
@@ -4171,13 +4316,18 @@ function buildInsightSummary(ctx, computed, headline2, rangeKey) {
   const latestText = fmtInt(metrics.latest);
   const firstText = fmtInt(metrics.first);
   const deltaText = fmtSignedInt(metrics.delta);
+  const sinceText = fmtWibTime(metrics.sinceTs);
+  const isIssg = ctx.selectedSeries.type === "issg";
+  const yInfo = getYesterdayComparator({
+    ts: metrics.lastTs,
+    value: metrics.latest,
+    serverId: isIssg ? null : ctx.selectedSeries.id,
+  });
   let sentence1;
   if (metrics.deltaPct !== null) {
-    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak awal ${rangeLabel}.`;
-  } else if (metrics.n >= 2) {
-    sentence1 = `Dalam ${rangeLabel}, ${subject} bergerak dari ${firstText} ke ${latestText}.`;
+    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak ${sinceText} (${fmtSignedPct(metrics.deltaPct)}).`;
   } else {
-    sentence1 = `Posisi ${subject} saat ini ${latestText} ${unit} (awal: ${firstText}).`;
+    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak ${sinceText} (awal ${firstText}).`;
   }
 
   const alert = computed.alert;
@@ -4186,41 +4336,30 @@ function buildInsightSummary(ctx, computed, headline2, rangeKey) {
   const volatility = computed.volatility;
   const peak = ctx.peakStats;
 
-  let connector = "";
-  if (ctx.selectedSeries.type === "server" && share) {
-    const shareUp = ["menang", "tahan"].includes(share.branch);
-    const shareDown = ["kalah_cepat", "kalah"].includes(share.branch);
-    if ((metrics.delta > 0 && shareUp) || (metrics.delta < 0 && shareDown)) {
-      connector = "Didukung";
-    } else if ((metrics.delta > 0 && shareDown) || (metrics.delta < 0 && shareUp)) {
-      connector = "Tapi";
-    }
-  }
-
   let contextCore = String(headline2 || "").trim().replace(/\.+$/, "");
   if (!contextCore) {
-    const label = volatility?.data?.labelLower || "—";
-    contextCore = `Geraknya ${label} dengan puncak ${metrics.n ? fmtInt(metrics.max) : "—"}`;
+    const label = volatility?.data?.labelLower || "-";
+    contextCore = `Geraknya ${label} dengan puncak ${metrics.n ? fmtInt(metrics.max) : "-"}`;
   }
-  const sentence2 = `${connector ? `${connector}: ` : ""}${contextCore}.`;
+  const sentence2 = `${contextCore}.`;
 
-  let sentence3 = "Tidak ada yang mencolok saat ini.";
+  let sentence3 = yInfo.available
+    ? `Dibanding jam yang sama kemarin, ${fmtSignedPct(yInfo.pct)} (${fmtInt(yInfo.yesterdayValue)} ${unit} vs ${latestText}).`
+    : "Pembanding jam yang sama kemarin belum ada.";
   const serverOffline = ctx.selectedSeries.type === "server" && ctx.availability?.status === "OFFLINE";
   if (serverOffline) {
-    sentence3 = "Sinyal wilayah ini sedang mati.";
+    sentence3 = `Server ini offline sejak ${fmtWibShort(ctx.availability.lastSeenTimestamp)}.`;
   } else if (alert?.branch === "drop_aktif" && metrics.latestEvent) {
     sentence3 = `Titik yang layak dilihat: sekitar ${fmtWibTime(metrics.latestEvent.time)}.`;
   } else if (metrics.coverage < 60) {
-    sentence3 = "Rekaman belum penuh, jadi gambaran ini masih sementara.";
+    sentence3 = `Rekaman baru ${fmtDec1(metrics.validSec / 3600)} jam dari ${rangeLabel}, jadi gambaran ini masih sementara.`;
   } else if (ctx.selectedSeries.type === "server" && capacity?.occValue >= 85) {
-    sentence3 = "Wilayahnya mulai sesak.";
-  } else if (
-    ctx.selectedSeries.type === "server" &&
-    ["kalah_cepat", "kalah"].includes(share?.branch)
-  ) {
-    sentence3 = "Ada wilayah lain yang tumbuh lebih cepat.";
+    sentence3 = `Slot terisi ${fmtDec1(capacity.occValue)}%, server mulai sesak.`;
+  } else if (ctx.selectedSeries.type === "server" && ["kalah_cepat", "kalah"].includes(share?.branch) && share?.data?.share !== undefined) {
+    sentence3 = `Market share turun ke ${share.data.share}%, ada server lain yang tumbuh lebih cepat.`;
   } else if (peak?.valid && peak.window) {
-    sentence3 = `Keramaian berikutnya biasanya menjelang ${peak.window} WIB.`;
+    const peakScope = peak.branch === "hari_ini" ? "hari ini" : "biasanya";
+    sentence3 = `Jam ramai ${peakScope} sekitar ${peak.window} WIB.`;
   }
 
   return [sentence1, sentence2, sentence3].filter(Boolean).join(" ");
@@ -4306,14 +4445,18 @@ function updateOverview() {
   const baselineIssg = baselineIndex >= 0 ? Number(snapshotRange[baselineIndex]?.issg || 0) : currentIssg;
   const issgPercent = baselineIssg > 0 ? (issgDelta / baselineIssg) * 100 : null;
 
-  elements.playerDelta.textContent = formatDelta(playersDelta);
+  const issgDeltaInfo = getIssgDeltaInfo(state.selectedRange);
+  const sinceSuffix = issgDeltaInfo.sinceLabel ? ` sejak ${issgDeltaInfo.sinceLabel}` : "";
+  const latestTsForCompare = state.snapshots.length ? state.snapshots[state.snapshots.length - 1].timestamp : 0;
+  const playerY = getYesterdayComparator({ ts: latestTsForCompare, value: totalPlayers, serverId: null });
+  elements.playerDelta.textContent = `${formatDelta(playersDelta)}${sinceSuffix} · ${playerY.text}`;
   elements.playerDelta.className = getDeltaClass(playersDelta);
   elements.serverDelta.textContent = formatDelta(activeDelta);
   elements.serverDelta.className = getDeltaClass(activeDelta);
   elements.issgDelta.textContent =
     issgPercent === null
-      ? formatDelta(issgDelta)
-      : `${formatDelta(issgDelta)} | ${formatPercent(issgPercent)}`;
+      ? `${formatDelta(issgDelta)}${sinceSuffix} · ${playerY.text}`
+      : `${formatDelta(issgDelta)} | ${formatPercent(issgPercent)}${sinceSuffix} · ${playerY.text}`;
   elements.issgDelta.className = getDeltaClass(issgDelta);
 
   const latestTimestamp = state.rows.reduce((max, row) => Math.max(max, row.timestamp), 0);
@@ -4910,16 +5053,39 @@ async function fetchLeaderboardPayload() {
   }
 }
 
+function applyWeekCsv(weekText) {
+  try {
+    state.weekRows = parseCsv(weekText);
+    state.weekSnapshots = buildSnapshotState(state.weekRows);
+    state.weekFetchedAt = Date.now();
+  } catch {
+    // biarkan data mingguan sebelumnya (jika ada)
+  }
+}
+
+async function fetchWeekCsvText() {
+  try {
+    const response = await fetchWithTimeout(`${DATA_URL}?range=7d`, { cache: "no-store" }, 25_000);
+    return response.ok ? await response.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadFromProjectCsv(options = {}) {
   const { silent = false, withLeaderboard = true } = options;
-  const [response, leaderboardPayload] = await Promise.all([
+  const [response, leaderboardPayload, weekText] = await Promise.all([
     fetchWithTimeout(`${DATA_URL}?range=${encodeURIComponent(state.selectedRange)}`, { cache: "no-store" }, 25_000),
     withLeaderboard ? fetchLeaderboardPayload() : Promise.resolve(null),
+    fetchWeekCsvText(),
   ]);
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
 
+  if (weekText) {
+    applyWeekCsv(weekText);
+  }
   const csvText = await response.text();
   state.lastProjectCsvText = csvText;
   state.rows = parseCsv(csvText);
