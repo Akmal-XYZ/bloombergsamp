@@ -583,3 +583,152 @@ tbody td {
     margin-top: 6px;
   }
 }
+
+
+/* ---------- ISSG Intelligence hero + story cards ---------- */
+.insight-hero {
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08), rgba(15, 23, 36, 0.5) 70%);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+.insight-headline {
+  margin: 0 0 12px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: clamp(1.25rem, 2.4vw, 1.8rem);
+  line-height: 1.25;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+
+.insight-keynums {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.insight-keynum {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(5, 7, 11, 0.55);
+  min-width: 0;
+}
+
+.insight-keynum strong {
+  display: block;
+  margin-top: 6px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: clamp(1.1rem, 2vw, 1.45rem);
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.insight-key-sub {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.insight-brief {
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  padding-top: 12px;
+}
+
+.insight-brief .insight-summary {
+  margin: 6px 0 0;
+  color: #e2e8f0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.insight-more {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.insight-more summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.insight-card {
+  position: relative;
+}
+
+.insight-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.insight-help {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  cursor: help;
+  position: relative;
+  user-select: none;
+}
+
+.insight-help::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: 0;
+  top: 24px;
+  width: 230px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: #0b1220;
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  z-index: 30;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+}
+
+.insight-help:hover::after,
+.insight-help:focus::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+.insight-spark {
+  display: block;
+  width: 100%;
+  max-width: 160px;
+  height: 32px;
+  margin-top: 8px;
+  opacity: 0.9;
+}
+
+@media (max-width: 760px) {
+  .insight-keynums {
+    grid-template-columns: 1fr;
+  }
+
+  .insight-help::after {
+    right: auto;
+    left: 0;
+  }
+}

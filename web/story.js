@@ -366,6 +366,7 @@
     selectRules,
     renderRules,
     renderCard,
+    renderCardFactText,
     renderHeadline,
     renderNews,
     renderVs,

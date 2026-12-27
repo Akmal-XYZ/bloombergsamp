@@ -988,7 +988,17 @@ const elements = {
   trackingSince: document.getElementById("trackingSince"),
   loadingOverlay: document.getElementById("loadingOverlay"),
   insightPanelLabel: document.getElementById("insightPanelLabel"),
+  insightMore: document.getElementById("insightMore"),
   insightHeadlines: document.getElementById("insightHeadlines"),
+  insightHeadline: document.getElementById("insightHeadline"),
+  insightKeyPlayers: document.getElementById("insightKeyPlayers"),
+  insightKeyPlayersSub: document.getElementById("insightKeyPlayersSub"),
+  insightKeyChangeLabel: document.getElementById("insightKeyChangeLabel"),
+  insightKeyChange: document.getElementById("insightKeyChange"),
+  insightKeyChangeSub: document.getElementById("insightKeyChangeSub"),
+  insightKeyRankLabel: document.getElementById("insightKeyRankLabel"),
+  insightKeyRank: document.getElementById("insightKeyRank"),
+  insightKeyRankSub: document.getElementById("insightKeyRankSub"),
   insightSummary: document.getElementById("insightSummary"),
   insightCards: document.getElementById("insightCards"),
   leaderboardTitle: document.getElementById("leaderboardTitle"),
@@ -2104,7 +2114,7 @@ function computeCompareModel(server, latestTimestamp) {
   const floor = metrics.n ? metrics.min : null;
   const speedPerDay = fullDay && metrics.n > 1 && spanDays > 0 ? metrics.delta / spanDays : null;
   const spanChange = !fullDay && metrics.n > 1 ? metrics.delta : null;
-  const spanChangeLabel = !fullDay && metrics.n > 1 ? `${fmtSignedInt(metrics.delta)} dalam ${formatDuration(spanSeconds)}` : null;
+  const spanChangeLabel = !fullDay && metrics.n > 1 ? `${fmtSignedInt(metrics.delta)} dalam ${Math.max(1, Math.round(spanHours))} jam` : null;
   const stability = metrics.vol !== null && Number.isFinite(metrics.vol) ? metrics.vol : null;
 
   return {
@@ -3460,7 +3470,22 @@ function buildStoryFacts(ctx, computed) {
     ...(peakStatsData.window ? { window: peakStatsData.window } : {}),
   };
 
-  return { facts, data, rank, rankMove, shareNow, share0, shareDiff, totalLast, otherPct, yInfo, upCount, downCount, top3, activeCount, cap, occPct, free };
+  const key = {
+    players: fmtInt(latest),
+    playersSub: isIssg
+      ? `di ${fmtInt(activeCount)} server`
+      : cap > 0
+        ? `slot terisi ${fmtDec1(occPct)}%`
+        : `rank #${fmtInt(rank)}`,
+    change: `${delta > 0 ? "+" : delta < 0 ? "-" : ""}${fmtInt(Math.abs(delta))}`,
+    changeSub: `sejak ${fmtWibTime(metrics.sinceTs)}${metrics.deltaPct !== null ? ` (${fmtSignedPct(metrics.deltaPct)})` : ""}`,
+    changeLabel: `PERUBAHAN SEJAK ${fmtWibTime(metrics.sinceTs)}`,
+    rankLabel: isIssg ? "TOP-3 SHARE" : "RANK / SHARE",
+    rank: isIssg ? `Top 3 ${fmtDec1(top3)}%` : `#${fmtInt(rank)}`,
+    rankSub: isIssg ? `${fmtInt(activeCount)} server aktif` : `market share ${fmtDec1(shareNow)}%`,
+  };
+
+  return { facts, data, key, rank, rankMove, shareNow, share0, shareDiff, totalLast, otherPct, yInfo, upCount, downCount, top3, activeCount, cap, occPct, free };
 }
 
 function deltaPctSafe(metrics) {
@@ -4439,6 +4464,9 @@ function buildInsights(selectedSeries) {
   const story = getStoryEngine();
   const storyFacts = buildStoryFacts(ctx, computed);
   const usedTwists = new Set();
+  ctx.storyFacts = storyFacts;
+  ctx.usedTwists = usedTwists;
+  ctx.periodKey = periodKey;
   const cards = order.map((key) => {
     const result = computed[key];
     const copyCard = INSIGHT_COPY[key] || { branches: {}, title: key };
@@ -4501,7 +4529,15 @@ function buildInsights(selectedSeries) {
   }
   const summary = buildInsightSummary(ctx, computed, headline2, rangeKey);
 
-  return { headlines, summary, cards, storyFacts, periodKey };
+  return {
+    headlines,
+    summary,
+    cards,
+    storyFacts,
+    periodKey,
+    key: storyFacts.key,
+    spark: built.points.map((point) => point.v),
+  };
 }
 
 function buildContextHeadline(ctx, computed) {
@@ -4600,55 +4636,145 @@ function buildInsightSummary(ctx, computed, headline2, rangeKey) {
   }
 
   const latestText = fmtInt(metrics.latest);
-  const firstText = fmtInt(metrics.first);
-  const deltaText = fmtSignedInt(metrics.delta);
+  const deltaSign = metrics.delta > 0 ? "+" : metrics.delta < 0 ? "-" : "";
+  const deltaText = `${deltaSign}${fmtInt(Math.abs(metrics.delta))}`;
   const sinceText = fmtWibTime(metrics.sinceTs);
   const isIssg = ctx.selectedSeries.type === "issg";
-  const yInfo = getYesterdayComparator({
-    ts: metrics.lastTs,
-    value: metrics.latest,
-    serverId: isIssg ? null : ctx.selectedSeries.id,
-  });
-  let sentence1;
-  if (metrics.deltaPct !== null) {
-    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak ${sinceText} (${fmtSignedPct(metrics.deltaPct)}).`;
-  } else {
-    sentence1 = `${subject} kini ${latestText} ${unit}, ${deltaText} sejak ${sinceText} (awal ${firstText}).`;
+  const story = getStoryEngine();
+  const sf = ctx.storyFacts || null;
+  const seed = `${ctx.seriesId}|${ctx.periodKey || rangeKey}|brief`;
+
+  // 1) Apa yang terjadi
+  const sentence1 = `${subject} kini ${latestText} pemain, ${deltaText} sejak ${sinceText}.`;
+
+  // 2) Konteks: kalimat CARD_RULES momentum yang cocok
+  let sentence2 = "";
+  if (story && sf) {
+    const momentumText = story.renderCardFactText("momentum", sf.facts, sf.data, `${seed}|momentum`);
+    if (momentumText) {
+      sentence2 = momentumText;
+    }
+  }
+  if (!sentence2) {
+    const contextCore = String(headline2 || "").trim().replace(/\.+$/, "");
+    sentence2 = contextCore
+      ? `${contextCore}.`
+      : `Geraknya ${computed.volatility?.data?.labelLower || "-"} dengan puncak ${metrics.n ? fmtInt(metrics.max) : "-"}.`;
   }
 
-  const alert = computed.alert;
-  const share = computed.share;
-  const capacity = computed.capacity;
-  const volatility = computed.volatility;
-  const peak = ctx.peakStats;
-
-  let contextCore = String(headline2 || "").trim().replace(/\.+$/, "");
-  if (!contextCore) {
-    const label = volatility?.data?.labelLower || "-";
-    contextCore = `Geraknya ${label} dengan puncak ${metrics.n ? fmtInt(metrics.max) : "-"}`;
-  }
-  const sentence2 = `${contextCore}.`;
-
-  let sentence3 = yInfo.available
-    ? `Dibanding jam yang sama kemarin, ${fmtSignedPct(yInfo.pct)} (${fmtInt(yInfo.yesterdayValue)} ${unit} vs ${latestText}).`
-    : "Pembanding jam yang sama kemarin belum ada.";
+  // 3) Yang dipantau: kalimat TWISTS paling spesifik (belum dipakai di kartu)
   const serverOffline = ctx.selectedSeries.type === "server" && ctx.availability?.status === "OFFLINE";
+  let sentence3 = "";
   if (serverOffline) {
     sentence3 = `Server ini offline sejak ${fmtWibShort(ctx.availability.lastSeenTimestamp)}.`;
-  } else if (alert?.branch === "drop_aktif" && metrics.latestEvent) {
-    sentence3 = `Titik yang layak dilihat: sekitar ${fmtWibTime(metrics.latestEvent.time)}.`;
-  } else if (metrics.coverage < 60) {
-    sentence3 = `Rekaman baru ${fmtDec1(metrics.validSec / 3600)} jam dari ${rangeLabel}, jadi gambaran ini masih sementara.`;
-  } else if (ctx.selectedSeries.type === "server" && capacity?.occValue >= 85) {
-    sentence3 = `Slot terisi ${fmtDec1(capacity.occValue)}%, server mulai sesak.`;
-  } else if (ctx.selectedSeries.type === "server" && ["kalah_cepat", "kalah"].includes(share?.branch) && share?.data?.share !== undefined) {
-    sentence3 = `Market share turun ke ${share.data.share}%, ada server lain yang tumbuh lebih cepat.`;
-  } else if (peak?.valid && peak.window) {
-    const peakScope = peak.branch === "hari_ini" ? "hari ini" : "biasanya";
-    sentence3 = `Jam ramai ${peakScope} sekitar ${peak.window} WIB.`;
+  } else if (story && sf) {
+    const twistText = story.pickTwist(sf.facts, sf.data, `${seed}|watch`, ctx.usedTwists || new Set());
+    if (twistText) {
+      sentence3 = twistText;
+    }
+  }
+  if (!sentence3) {
+    const yInfo = getYesterdayComparator({
+      ts: metrics.lastTs,
+      value: metrics.latest,
+      serverId: isIssg ? null : ctx.selectedSeries.id,
+    });
+    if (yInfo.available) {
+      sentence3 = `Dibanding jam yang sama kemarin, ${fmtSignedPct(yInfo.pct)} (${fmtInt(yInfo.yesterdayValue)} ${unit} vs ${latestText}).`;
+    } else if (computed.alert?.branch === "drop_aktif" && metrics.latestEvent) {
+      sentence3 = `Titik yang layak dilihat: sekitar ${fmtWibTime(metrics.latestEvent.time)}.`;
+    } else if (computed.peak?.valid && computed.peak.window) {
+      const peakScope = computed.peak.branch === "hari_ini" ? "hari ini" : "biasanya";
+      sentence3 = `Jam ramai ${peakScope} sekitar ${computed.peak.window} WIB.`;
+    } else {
+      sentence3 = `Pembanding jam yang sama kemarin belum ada; pantau ${fmtInt(metrics.max)} sebagai puncak rentang.`;
+    }
   }
 
   return [sentence1, sentence2, sentence3].filter(Boolean).join(" ");
+}
+
+const SPARK_COLORS = {
+  up: { line: "#22c55e", fill: "rgba(34, 197, 94, 0.14)" },
+  down: { line: "#ef4444", fill: "rgba(239, 68, 68, 0.14)" },
+  tie: { line: "#f59e0b", fill: "rgba(245, 158, 11, 0.14)" },
+  neutral: { line: "#94a3b8", fill: "rgba(148, 163, 184, 0.12)" },
+};
+
+function downsampleSparkValues(values, maxPoints) {
+  const clean = (values || []).map(Number).filter((value) => Number.isFinite(value));
+  if (clean.length <= maxPoints) {
+    return clean;
+  }
+  const out = [];
+  const step = (clean.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i += 1) {
+    out.push(clean[Math.round(i * step)]);
+  }
+  return out;
+}
+
+function drawSparkCanvas(canvas, values, colors) {
+  if (!canvas || typeof canvas.getContext !== "function" || !values || values.length < 2) {
+    return;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx || typeof ctx.beginPath !== "function") {
+    return;
+  }
+  const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
+  const w = 160;
+  const h = 32;
+  const pad = 3;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  if (typeof ctx.setTransform === "function") {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  ctx.clearRect(0, 0, w, h);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const step = (w - pad * 2) / (values.length - 1);
+  const points = values.map((value, index) => [
+    pad + index * step,
+    h - pad - ((value - min) / span) * (h - pad * 2),
+  ]);
+  if (typeof ctx.moveTo !== "function") {
+    return;
+  }
+  ctx.beginPath();
+  points.forEach(([x, y], index) => {
+    if (index === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  });
+  ctx.strokeStyle = colors.line;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(points[points.length - 1][0], h - pad);
+  ctx.lineTo(points[0][0], h - pad);
+  ctx.closePath();
+  ctx.fillStyle = colors.fill;
+  ctx.fill();
+}
+
+function drawInsightSparklines(model) {
+  if (typeof document === "undefined" || !elements.insightCards || !model) {
+    return;
+  }
+  const values = downsampleSparkValues(model.spark || [], 48);
+  if (values.length < 2) {
+    return;
+  }
+  const canvases = elements.insightCards.querySelectorAll("canvas.insight-spark");
+  canvases.forEach((canvas, index) => {
+    const card = model.cards[index];
+    const colors = SPARK_COLORS[card?.tone] || SPARK_COLORS.neutral;
+    drawSparkCanvas(canvas, values, colors);
+  });
 }
 
 function renderInsights() {
@@ -4665,11 +4791,42 @@ function renderInsights() {
     }
   }
 
-  if (elements.insightHeadlines) {
-    const headlines = (insightModel.headlines || []).filter(Boolean).slice(0, 3);
-    elements.insightHeadlines.innerHTML = headlines.length
-      ? headlines.map((headline) => `<li>${escapeHtml(headline)}</li>`).join("")
-      : "";
+  const headlines = (insightModel.headlines || []).filter(Boolean);
+  if (elements.insightHeadline) {
+    elements.insightHeadline.textContent = headlines[0] || "Ringkasan belum tersedia";
+  }
+  if (elements.insightMore && elements.insightHeadlines) {
+    const secondary = headlines.slice(1, 3);
+    elements.insightMore.hidden = secondary.length === 0;
+    elements.insightHeadlines.innerHTML = secondary
+      .map((headline) => `<li>${escapeHtml(headline)}</li>`)
+      .join("");
+  }
+
+  const key = insightModel.key || {};
+  if (elements.insightKeyPlayers) {
+    elements.insightKeyPlayers.textContent = key.players || "-";
+  }
+  if (elements.insightKeyPlayersSub) {
+    elements.insightKeyPlayersSub.textContent = key.playersSub || "";
+  }
+  if (elements.insightKeyChange) {
+    elements.insightKeyChange.textContent = key.change || "-";
+  }
+  if (elements.insightKeyChangeSub) {
+    elements.insightKeyChangeSub.textContent = key.changeSub || "";
+  }
+  if (elements.insightKeyChangeLabel) {
+    elements.insightKeyChangeLabel.textContent = key.changeLabel || "PERUBAHAN";
+  }
+  if (elements.insightKeyRank) {
+    elements.insightKeyRank.textContent = key.rank || "-";
+  }
+  if (elements.insightKeyRankSub) {
+    elements.insightKeyRankSub.textContent = key.rankSub || "";
+  }
+  if (elements.insightKeyRankLabel) {
+    elements.insightKeyRankLabel.textContent = key.rankLabel || "RANK / SHARE";
   }
 
   if (elements.insightSummary) {
@@ -4691,6 +4848,8 @@ function renderInsights() {
     return;
   }
 
+  const story = getStoryEngine();
+  const cardHelp = story && story.CARD_HELP ? story.CARD_HELP : {};
   let lastSection = "";
   elements.insightCards.innerHTML = insightModel.cards
     .map((card) => {
@@ -4699,16 +4858,22 @@ function renderInsights() {
           ? `<h3 class="insight-section">${escapeHtml(card.section)}</h3>`
           : "";
       lastSection = card.section || lastSection;
+      const tip = cardHelp[card.key] || "Artinya apa: angka ini menunjukkan kondisi terkini.";
       return `
         ${sectionHeading}
         <article class="insight-card" data-card="${escapeHtml(card.key)}">
-          <span class="status-label">${escapeHtml(card.title)}</span>
+          <div class="insight-card-head">
+            <span class="status-label">${escapeHtml(card.title)}</span>
+            <span class="insight-help" tabindex="0" role="note" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}" title="${escapeHtml(tip)}">?</span>
+          </div>
           <strong class="${escapeHtml(card.tone)}">${escapeHtml(card.value)}</strong>
+          <canvas class="insight-spark" width="160" height="32" aria-hidden="true"></canvas>
           <p>${escapeHtml(card.detail)}</p>
         </article>
       `;
     })
     .join("");
+  drawInsightSparklines(insightModel);
 }
 
 
