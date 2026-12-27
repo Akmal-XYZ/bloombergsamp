@@ -232,11 +232,11 @@ function formatAxisTimestamp(unixSeconds, rangeKey) {
   }
 
   if (rangeKey === "7d") {
-    return `${parts.weekday}, ${parts.day} ${parts.month}`;
+    return `${parts.weekday}, ${parts.day} ${parts.month} ${parts.hour}.${parts.minute}`;
   }
 
   if (rangeKey === "30d") {
-    return `${parts.day} ${parts.month}`;
+    return `${parts.day} ${parts.month} ${parts.hour}.${parts.minute}`;
   }
 
   return `${parts.day} ${parts.month} ${parts.year}`;
