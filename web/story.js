@@ -143,6 +143,41 @@
   const WATCH_HEADLINES = ["{n} dari {total} server nyaris tanpa pemain","{slot} slot SA-MP menganggur","Separuh daftar, {share}% pemain: potret server kosong"];
   // Headline ketiga hanya jika n/total antara 40% dan 60%.
 
+  const WEATHER_RULES = [
+   {if:{rainPct:0,days:{min:30}},t:["{s} belum sekali pun terekam hujan dalam {days} hari. Payung boleh dijual.","{days} hari tanpa setetes hujan di {s}."]},
+   {if:{rainPct:0,days:{min:7}},t:["{s} kering total selama {days} hari rekaman.","Belum ada hujan di {s} ({days} hari)."]},
+   {if:{rainPct:{min:30}},t:["{s} langganan basah: {rain}% waktunya hujan.","Di {s}, {rain}% waktu rekaman turun hujan."]},
+   {if:{firstRain:true},t:["Akhirnya hujan juga di {s} setelah {days} hari.","{s} pecah kemarau {days} hari."]},
+   {if:{frozen:true,days:{min:3}},t:["Langit {s} tidak ganti selama {days} hari.","Cuaca di {s} disetel permanen ({days} hari)."]},
+   {if:{rare:"sandstorm"},t:["Badai pasir terekam di {s}.","{s} lagi diterjang badai pasir."]},
+   {if:{rare:"fog"},t:["{s} diselimuti kabut.","Jarak pandang tipis: kabut di {s}."]},
+   {if:{rare:"odd"},t:["Langit {s} pakai ID di luar standar. Warnanya bisa aneh.","{s} punya langit yang tidak ada di GTA biasa."]},
+   {if:{scope:"issg",rainPct:{max:1}},t:["Prakiraan ISSG: {pct}% pemain tidak kehujanan.","SA-MP Indonesia lagi kemarau: hujan cuma dirasakan {n} pemain."]},
+   {if:{scope:"issg"},t:["{rain}% pemain ISSG sedang kehujanan.","Hujan mengguyur server berisi {n} pemain."]}
+  ];
+  const CLOCK_RULES = [
+   {if:{clock:"sync"},t:["Jam di {s} ikut WIB. Malam di sana, malam di sini.","{s} sinkron dengan jam asli."]},
+   {if:{clock:"day"},t:["Di {s} matahari tidak terbenam: selalu {jam}.00.","{s}, kota siang abadi ({days} hari)."]},
+   {if:{clock:"night"},t:["{s} selalu malam, jam {jam}.00 terus.","Lembur permanen di {s}: tidak pernah pagi."]},
+   {if:{clock:"own"},t:["{s} punya zona waktu sendiri.","Jam {s} jalan dengan iramanya sendiri."]}
+  ];
+  const AGE_RULES = [
+   {if:{birthdayIn:0},t:["Hari ini {s} genap {age} tahun terdaftar.","{age} tahun untuk {s} di daftar server."]},
+   {if:{birthdayIn:{min:1,max:14}},t:["{n} hari lagi {s} genap {age} tahun terdaftar.","{s} menuju {age} tahun, tinggal {n} hari."]},
+   {if:{ageDays:{min:365}},t:["{s} sudah terdaftar sejak {tgl}. Veteran.","Pemain lama pasti kenal: {s}, terdaftar {tgl}."]},
+   {if:{ageDays:{max:30},players:{min:50}},t:["Baru {n} hari terdaftar, {s} sudah ramai.","Pendatang panas: {s}."]},
+   {if:{ageDays:{max:30},players:0},t:["{s} baru {n} hari dan masih menunggu pemain pertama.","Server baru, kursi masih kosong."]}
+  ];
+  const LIFE_RULES = [
+   {if:{wake:{max:10}},t:["{s} bangunnya pagi: sudah separuh ramai jam {jam}.00."]},
+   {if:{wake:{min:17}},t:["{s} tipe kalong, baru hidup jam {jam}.00."]},
+   {if:{ping:{min:150}},t:["Median ping {ping} ms di {s}: servernya terasa jauh.","{s} agak berat koneksinya (ping {ping})."]},
+   {if:{newShare:{min:50}},t:["{pct}% penghuni {s} masih berskor awal.","{s} lagi banyak wajah baru ({pct}%)."]},
+   {if:{engineMoved:true},t:["{s} pindah mesin dari {old} ke {new}."]},
+   {if:{eventOn:true},t:["{s} pasang tema {event}. Kita lihat efeknya.","Event terpantau di {s}: {event}."]},
+   {if:{slogan:true},t:["{tag} dipakai {n} server sekaligus."]}
+  ];
+
   const CARD_HELP = {
     quality: "Artinya apa: makin penuh rekaman, makin bisa dipercaya angka di kartu lain.",
     availability: "Artinya apa: ini catatan server hidup atau mati selama data terekam.",
@@ -376,6 +411,22 @@
     return renderRules(WATCH_RULES, facts || {}, data || {}, seed || "watch", "watch");
   }
 
+  function renderWeather(facts, data, seed) {
+    return renderRules(WEATHER_RULES, facts || {}, data || {}, seed || "weather", "weather");
+  }
+
+  function renderClock(facts, data, seed) {
+    return renderRules(CLOCK_RULES, facts || {}, data || {}, seed || "clock", "clock");
+  }
+
+  function renderAge(facts, data, seed) {
+    return renderRules(AGE_RULES, facts || {}, data || {}, seed || "age", "age");
+  }
+
+  function renderLife(facts, data, seed) {
+    return renderRules(LIFE_RULES, facts || {}, data || {}, seed || "life", "life");
+  }
+
   function renderWatchHeadline(data, seed, ratio) {
     const candidates = [WATCH_HEADLINES[0], WATCH_HEADLINES[1]];
     const numericRatio = Number(ratio);
@@ -397,6 +448,10 @@
     VS_RULES,
     WATCH_RULES,
     WATCH_HEADLINES,
+    WEATHER_RULES,
+    CLOCK_RULES,
+    AGE_RULES,
+    LIFE_RULES,
     CARD_HELP,
     fnv1a,
     fillTemplate,
@@ -412,6 +467,10 @@
     renderVs,
     renderWatch,
     renderWatchHeadline,
+    renderWeather,
+    renderClock,
+    renderAge,
+    renderLife,
     pickTwist,
     pickTwistRule,
     findCardRule,

@@ -379,5 +379,68 @@ cardKeys.forEach((key) => {
   checks += 1;
 });
 
+// 10. Empat bank cerita baru (Bagian 7): jumlah aturan & render API.
+{
+  const countEq = (actual, expected, label) => {
+    if (actual !== expected) throw new Error(`${label} harus ${expected}, dapat ${actual}`);
+    checks += 1;
+  };
+  countEq(story.WEATHER_RULES.length, 10, "WEATHER_RULES");
+  countEq(story.CLOCK_RULES.length, 4, "CLOCK_RULES");
+  countEq(story.AGE_RULES.length, 5, "AGE_RULES");
+  countEq(story.LIFE_RULES.length, 7, "LIFE_RULES");
+
+  const weather = story.renderWeather({ rainPct: 0, days: 10 }, { s: "Vice Side", days: 10 });
+  if (!weather || !/kering total selama 10 hari|Belum ada hujan di Vice Side/.test(weather)) {
+    throw new Error("renderWeather kering gagal: " + weather);
+  }
+  checks += 1;
+  const issg = story.renderWeather({ scope: "issg", rainPct: 0.1, firstRain: false }, { s: "ISSG", pct: "99,9", rain: "0,1", n: "3" });
+  if (!issg || /[{}]/.test(issg) || !/99,9% pemain tidak kehujanan|hujan cuma dirasakan 3 pemain/.test(issg)) {
+    throw new Error("renderWeather issg gagal: " + issg);
+  }
+  checks += 1;
+
+  const clockSync = story.renderClock({ clock: "sync" }, { s: "Vice Side" });
+  if (!clockSync || /[{}]/.test(clockSync) || !/Vice Side/.test(clockSync)) {
+    throw new Error("renderClock gagal: " + clockSync);
+  }
+  checks += 1;
+  const clockNight = story.renderClock({ clock: "night" }, { s: "Kalong", jam: 23, days: 5 });
+  if (!clockNight || /[{}]/.test(clockNight) || !/Kalong/.test(clockNight)) {
+    throw new Error("renderClock night gagal: " + clockNight);
+  }
+  checks += 1;
+
+  const age0 = story.renderAge({ birthdayIn: 0, age: 3 }, { s: "Jogjagamers", age: 3 });
+  if (!age0 || /[{}]/.test(age0) || !/genap 3 tahun terdaftar|3 tahun untuk Jogjagamers/.test(age0)) {
+    throw new Error("renderAge hari ini gagal: " + age0);
+  }
+  checks += 1;
+  const ageSoon = story.renderAge({ birthdayIn: 12, age: 3 }, { s: "Jogjagamers", n: 12, age: 3 });
+  if (!ageSoon || /[{}]/.test(ageSoon) || !/Jogjagamers/.test(ageSoon)) {
+    throw new Error("renderAge hitung mundur gagal: " + ageSoon);
+  }
+  checks += 1;
+
+  const life = story.renderLife({ ping: 200 }, { s: "Vice Side", ping: 200 });
+  if (!life || /[{}]/.test(life) || !/200/.test(life)) {
+    throw new Error("renderLife ping gagal: " + life);
+  }
+  checks += 1;
+  const slogan = story.renderLife({ slogan: true }, { tag: "#KotaDamai", n: 3 });
+  if (!slogan || /[{}]/.test(slogan) || !/#KotaDamai dipakai 3 server sekaligus/.test(slogan)) {
+    throw new Error("renderLife slogan gagal: " + slogan);
+  }
+  checks += 1;
+
+  // Aturan yang syaratnya tidak terpenuhi tidak dipilih.
+  const noMatch = story.renderWeather({ rainPct: 12, days: 2 }, { s: "X", rain: 12, days: 2 });
+  if (noMatch !== null) {
+    throw new Error("renderWeather seharusnya null saat tidak ada aturan cocok: " + noMatch);
+  }
+  checks += 1;
+}
+
 console.log(`OK test_story: ${checks} cek lulus`);
 console.log(`  CARD_RULES=${story.CARD_RULES.length} TWISTS=${story.TWISTS.length} HEADLINE=${story.HEADLINE_RULES.length} NEWS=${Object.keys(story.NEWS).length} VS=${story.VS_RULES.length}`);
