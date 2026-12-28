@@ -100,13 +100,16 @@ table,
 /* ---------- a) Ticker tape ---------- */
 
 .ticker-bar {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 60;
   display: flex;
   align-items: center;
   height: 30px;
   overflow: hidden;
   background: #030405;
   border-bottom: 1px solid var(--term-line);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
 }
 
 .ticker-track {
