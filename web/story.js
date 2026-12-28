@@ -107,7 +107,11 @@
     vs_yesterday:{level:"RECAP",t:["ISSG {sign}{yPct}% dari jam yang sama kemarin","Dibanding kemarin: {p} vs {from}","Perbandingan harian: {sign}{yPct}%"]},
     prime_open:{level:"RECAP",t:["Prime time dibuka: {p} pemain online","Jam ramai mulai, ISSG di {p}","Malam SA-MP dimulai dengan {p} pemain"]},
     daily_wrap:{level:"RECAP",t:["Rekap hari ini: peak {peak} pukul {time}","Penutup hari: ISSG sempat {peak}, terendah {min}","Hari ini bergerak {min} sampai {peak}"]},
-    data_gap:{level:"RECAP",t:["Rekaman terputus {dur}, angka di jeda itu tidak diketahui","Jeda data {dur}","Ada {dur} yang tidak terekam"]}
+    data_gap:{level:"RECAP",t:["Rekaman terputus {dur}, angka di jeda itu tidak diketahui","Jeda data {dur}","Ada {dur} yang tidak terekam"]},
+    went_empty:{level:"UPDATE",t:["{s} kosong setelah sempat {peak}"]},
+    revived:{level:"UPDATE",t:["{s} hidup lagi: {now} pemain setelah {hari} hari"]},
+    fallen:{level:"FLASH",t:["{s} tinggal {now} dari record {rec}"]},
+    abandoned:{level:"RECAP",t:["{n} server resmi terbengkalai minggu ini"]}
   };
 
   // Perbandingan 2 server: verdict + tale of the tape
@@ -121,6 +125,23 @@
     {if:{bothDown:true},t:["Dua-duanya turun; pemenangnya yang turunnya lebih sedikit: {less}."]},
     {if:{},t:["{a} menang {winsA} kategori, {b} menang {winsB}."]}
   ];
+
+  // SERVER WATCH (terbengkalai) - data verbatim dari brief.
+  const WATCH_RULES = [
+   {if:{cls:"KOSONG",peak:0},t:["{s}: 0 pemain selama {jam} jam rekaman. Server nyala, {slot} slot menunggu.","Lampu menyala, kursi kosong: {slot} slot, peak 0 dalam {jam} jam.","Belum ada satu pun pemain terekam di {s} selama {jam} jam."]},
+   {if:{cls:"KOSONG",peak:{min:1,max:5}},t:["Sempat ada yang mampir (peak {peak}), tapi rata-ratanya {avg}.","{s} sesekali diketuk: paling ramai {peak} pemain.","Peak cuma {peak} dalam {jam} jam. Belum ada yang menetap."]},
+   {if:{cls:"KOSONG",peak:{min:6}},t:["Pernah {peak} pemain, sekarang rata-rata {avg}. Keramaiannya tidak menetap.","{s} sempat hidup sampai {peak}, lalu sepi lagi."]},
+   {if:{cls:"DEV"},t:["{s} berlabel pengembangan. Sepinya wajar, belum dihitung terbengkalai.","Masih tahap dev/beta: avg {avg}, peak {peak}.","Menunggu rilis? {s} tercatat {now} pemain."]},
+   {if:{cls:"KRITIS"},t:["Napas tipis: rata-rata {avg}, peak {peak}.","{s} masih bertahan dengan segelintir pemain (avg {avg}).","Butuh pemicu: {now} pemain dari {slot} slot."]},
+   {if:{cls:"KRITIS",daypart:"subuh"},t:["{now} pemain di jam subuh. Nilai lagi nanti malam (avg {avg}).","Jam tidur memang sepi; peak-nya {peak}."]},
+   {if:{cls:"BEKAS RAMAI"},t:["Dulu tembus {rec}, sekarang {now}.","{s} tinggal {now} dari record {rec}.","Jarak dari masa jayanya: {rec} ke {now}."]},
+   {if:{cls:"TERBENGKALAI"},t:["{hari} hari tanpa keramaian, peak {peak}. Masih online, seperti ditinggal.","{s} menyala {hari} hari tanpa penghuni.","Seminggu lebih kosong: {slot} slot tidak terpakai."]},
+   {if:{cls:"TERBENGKALAI",hari:{min:30}},t:["Sebulan lebih kosong ({hari} hari). Entah owner masih memantau.","{hari} hari sunyi, server masih menyala."]},
+   {if:{cls:"HILANG"},t:["Tidak terbaca {hari} hari. Bisa jadi tutup atau pindah IP.","{s} lepas dari radar sejak {last}.","Terakhir terlihat {last}."]},
+   {if:{cls:"HILANG",rec:{min:30}},t:["Server yang pernah {rec} pemain kini hilang {hari} hari.","{s}, record {rec}, tidak muncul sejak {last}."]}
+  ];
+  const WATCH_HEADLINES = ["{n} dari {total} server nyaris tanpa pemain","{slot} slot SA-MP menganggur","Separuh daftar, {share}% pemain: potret server kosong"];
+  // Headline ketiga hanya jika n/total antara 40% dan 60%.
 
   const CARD_HELP = {
     quality: "Artinya apa: makin penuh rekaman, makin bisa dipercaya angka di kartu lain.",
@@ -351,12 +372,31 @@
     return renderRules(VS_RULES, facts || {}, data || {}, seed || "vs", "vs");
   }
 
+  function renderWatch(facts, data, seed) {
+    return renderRules(WATCH_RULES, facts || {}, data || {}, seed || "watch", "watch");
+  }
+
+  function renderWatchHeadline(data, seed, ratio) {
+    const candidates = [WATCH_HEADLINES[0], WATCH_HEADLINES[1]];
+    const numericRatio = Number(ratio);
+    if (Number.isFinite(numericRatio) && numericRatio >= 0.4 && numericRatio <= 0.6) {
+      candidates.push(WATCH_HEADLINES[2]);
+    }
+    const valid = candidates.map((template) => fillTemplate(template, data || {})).filter((text) => text !== null);
+    if (!valid.length) {
+      return null;
+    }
+    return valid[fnv1a(`${seed || "watch"}|watch-headline`) % valid.length];
+  }
+
   const api = {
     CARD_RULES,
     TWISTS,
     HEADLINE_RULES,
     NEWS,
     VS_RULES,
+    WATCH_RULES,
+    WATCH_HEADLINES,
     CARD_HELP,
     fnv1a,
     fillTemplate,
@@ -370,6 +410,8 @@
     renderHeadline,
     renderNews,
     renderVs,
+    renderWatch,
+    renderWatchHeadline,
     pickTwist,
     pickTwistRule,
     findCardRule,

@@ -65,6 +65,14 @@ const DATA = {
   gapUpN: "12",
   bigN: "412",
   smallN: "98",
+  now: "25",
+  hari: "9",
+  last: "27 Des 14.05 WIB",
+  avg: "3,2",
+  jam: "170",
+  slot: "500",
+  cls: "KOSONG",
+  daypart: "subuh",
 };
 
 function dataFor(templates) {
@@ -215,6 +223,7 @@ const requiredNews = [
   "plunge", "plunge_big", "recovery", "comeback", "offline", "new_listing", "full",
   "milestone_up", "milestone_down", "streak_up", "streak_down", "breadth_up",
   "breadth_down", "concentration", "vs_yesterday", "prime_open", "daily_wrap", "data_gap",
+  "went_empty", "revived", "fallen", "abandoned",
 ];
 requiredNews.forEach((type) => {
   if (!story.NEWS[type]) {
@@ -234,6 +243,44 @@ story.VS_RULES.forEach((rule, index) => {
   assertClean(text, `VS_RULES[${index}]`, { allowNoDigit: true });
   checks += 1;
 });
+
+// 5b. WATCH_RULES: tiap aturan bisa menang dan terisi.
+story.WATCH_RULES.forEach((rule, index) => {
+  const facts = factsFor(rule.if);
+  const data = dataFor(rule.t);
+  const candidates = story.selectRules(story.WATCH_RULES, facts);
+  if (!candidates.some((item) => item.rule === rule)) {
+    throw new Error(`WATCH_RULES[${index}] tidak bisa menang untuk ${JSON.stringify(facts)}`);
+  }
+  const text = story.renderWatch(facts, data, `watch|${index}`);
+  assertClean(text, `WATCH_RULES[${index}]`);
+  checks += 1;
+});
+
+// 5c. WATCH_HEADLINES: headline ketiga hanya jika n/total 40%-60%.
+{
+  const data = { n: "37", total: "79", slot: "5.159", share: "0,2" };
+  const seen = new Set();
+  for (let i = 0; i < 40; i += 1) {
+    seen.add(story.renderWatchHeadline(data, `h|${i}`, 37 / 79));
+  }
+  if (!Array.from(seen).some((text) => /Separuh daftar/.test(text))) {
+    throw new Error("WATCH_HEADLINES ketiga tidak muncul saat n/total 46,8%");
+  }
+  const low = new Set();
+  const high = new Set();
+  for (let i = 0; i < 40; i += 1) {
+    low.add(story.renderWatchHeadline(data, `h|${i}`, 0.39));
+    high.add(story.renderWatchHeadline(data, `h|${i}`, 0.61));
+  }
+  if (Array.from(low).some((text) => /Separuh daftar/.test(text))) {
+    throw new Error("WATCH_HEADLINES ketiga muncul di bawah 40%");
+  }
+  if (Array.from(high).some((text) => /Separuh daftar/.test(text))) {
+    throw new Error("WATCH_HEADLINES ketiga muncul di atas 60%");
+  }
+  checks += 3;
+}
 
 // 6. Fallback: INSIGHT_COPY lama yang mengandung angka, lalu "{value} dalam {range}."
 {
