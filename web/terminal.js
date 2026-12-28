@@ -4,7 +4,9 @@
   "use strict";
 
   const PIN_STORAGE_KEY = "samp.pinnedServers";
-  const COMMAND_KEYS = ["issg", "server", "news", "vs", "watch"];
+  const COMMAND_KEYS = ["issg", "server", "news", "vs", "watch", "cerita", "arsip"];
+  const TAB_HASH = { issg: "f1", server: "f2", news: "f3", vs: "f4", watch: "f5", cerita: "f6", arsip: "f7" };
+  const HASH_TAB = { f1: "issg", f2: "server", f3: "news", f4: "vs", f5: "watch", f6: "cerita", f7: "arsip" };
   const terminalState = {
     activeCommand: "issg",
     codeSignature: "",
@@ -56,53 +58,70 @@
     return String(server.hostname || (server.latest && server.latest.hostname) || server.name || "");
   }
 
-  function baseCodeFor(name, id) {
-    const words = String(name || "")
-      .split(/[^A-Za-z0-9]+/)
-      .filter(Boolean);
+  function baseCodeFor(server) {
+    const sc = typeof window !== "undefined" ? window.SampServerCode : null;
+    if (sc && typeof sc.uniqueCodeFor === "function") {
+      return sc.uniqueCodeFor(server || {}, new Set());
+    }
+    if (sc && typeof sc.brandCode === "function") {
+      return sc.brandCode(server || {}) + (typeof sc.modeOf === "function" ? sc.modeOf(server || {}) : "");
+    }
+    const name = typeof server === "string" ? server : getServerNameForCode(server);
+    const words = String(name || "").split(/[^A-Za-z0-9]+/).filter(Boolean);
     let code = "";
     words.forEach((word) => {
-      if (code.length < 4) {
-        code += word[0].toUpperCase();
-      }
+      if (code.length < 4) code += word[0].toUpperCase();
     });
-    if (code.length < 4 && words.length) {
-      const first = words[0].toUpperCase();
-      for (let i = 1; i < first.length && code.length < 4; i += 1) {
-        code += first[i];
-      }
-    }
-    if (code.length < 2) {
-      const alnum = String(id || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-      code = (code + alnum).slice(0, 4);
-    }
     return code.slice(0, 4) || "SRV";
+  }
+
+  function recordPeakOf(server) {
+    if (!server) return 0;
+    if (Number.isFinite(Number(server.peakPlayers))) return Number(server.peakPlayers);
+    if (Number.isFinite(Number(server.peak))) return Number(server.peak);
+    if (Number.isFinite(Number(server.recordPeak))) return Number(server.recordPeak);
+    if (Array.isArray(server.entries)) {
+      return server.entries.reduce((max, entry) => Math.max(max, Number(entry.onlinePlayers) || 0), 0);
+    }
+    return 0;
   }
 
   function ensureCodeMap() {
     const servers = typeof state !== "undefined" && Array.isArray(state.servers) ? state.servers : [];
-    const signature = servers.map((server) => `${server.id}\u0001${getServerNameForCode(server)}`).join("\u0002");
+    const storedCodes =
+      typeof window !== "undefined" && window.SampCodes && typeof window.SampCodes === "object"
+        ? window.SampCodes
+        : {};
+    const signature = servers
+      .map((server) => `${server.id}\u0001${getServerNameForCode(server)}\u0001${recordPeakOf(server)}`)
+      .join("\u0002") + "|" + Object.keys(storedCodes).length;
     if (signature === terminalState.codeSignature && terminalState.codeById.size) {
       return terminalState.codeById;
     }
-    const used = new Set();
+    const sc = typeof window !== "undefined" ? window.SampServerCode : null;
     const byId = new Map();
-    const sorted = servers.slice().sort((left, right) => String(left.id).localeCompare(String(right.id)));
-    sorted.forEach((server) => {
-      const base = baseCodeFor(getServerNameForCode(server), server.id);
-      let code = base;
-      let counter = 2;
-      while (used.has(code)) {
-        const suffix = String(counter);
-        code = `${base.slice(0, Math.max(1, 4 - suffix.length))}${suffix}`;
-        counter += 1;
-      }
-      used.add(code);
-      byId.set(server.id, code);
-    });
+    if (sc && typeof sc.assignCodes === "function") {
+      const input = servers.map((server) => ({
+        id: server.id,
+        hostname: getServerNameForCode(server),
+        gamemode: server.gamemode || (server.latest && server.latest.gamemode) || "",
+        tags: server.tags || "",
+        recordPeak: recordPeakOf(server),
+      }));
+      const assigned = sc.assignCodes(input);
+      servers.forEach((server) => {
+        const stored = storedCodes[server.id];
+        byId.set(server.id, stored || assigned.get(server.id) || "SRV");
+      });
+    } else {
+      const sorted = servers.slice().sort((left, right) => String(left.id).localeCompare(String(right.id)));
+      sorted.forEach((server) => {
+        byId.set(server.id, baseCodeFor(server));
+      });
+    }
     terminalState.codeSignature = signature;
     terminalState.codeById = byId;
-    terminalState.codeUsed = used;
+    terminalState.codeUsed = new Set(byId.values());
     return byId;
   }
 
@@ -110,21 +129,22 @@
     if (!id) {
       return "";
     }
+    const storedCodes =
+      typeof window !== "undefined" && window.SampCodes && typeof window.SampCodes === "object"
+        ? window.SampCodes
+        : {};
+    if (storedCodes[id]) return storedCodes[id];
     const map = ensureCodeMap();
     if (map.has(id)) {
       return map.get(id);
     }
-    // Server historis yang sudah tidak ada di data terbaru: kode sementara yang tetap unik.
-    const base = baseCodeFor("", id);
-    let code = base;
-    let counter = 2;
-    const used = new Set(terminalState.codeUsed);
-    while (used.has(code)) {
-      const suffix = String(counter);
-      code = `${base.slice(0, Math.max(1, 4 - suffix.length))}${suffix}`;
-      counter += 1;
+    const sc = typeof window !== "undefined" ? window.SampServerCode : null;
+    if (sc && typeof sc.uniqueCodeFor === "function") {
+      const servers = typeof state !== "undefined" && Array.isArray(state.servers) ? state.servers : [];
+      const server = servers.find((item) => item.id === id) || { hostname: "", gamemode: "" };
+      return sc.uniqueCodeFor(server, new Set(terminalState.codeUsed));
     }
-    return code;
+    return baseCodeFor({ hostname: String(id), gamemode: "" });
   }
 
   // ---------- Watchlist (pin server di localStorage, dibungkus try/catch) ----------
@@ -550,6 +570,24 @@
       tab.setAttribute("aria-selected", active ? "true" : "false");
       tab.setAttribute("tabindex", active ? "0" : "-1");
     });
+    document.querySelectorAll(".tab-panel").forEach((panel) => {
+      const active = panel.dataset.tab === terminalState.activeCommand;
+      panel.hidden = !active;
+    });
+  }
+
+  function writeHash(key) {
+    if (typeof location === "undefined" || !TAB_HASH[key]) {
+      return;
+    }
+    const next = `#${TAB_HASH[key]}`;
+    if (location.hash !== next) {
+      try {
+        history.replaceState(null, "", next);
+      } catch (error) {
+        location.hash = next;
+      }
+    }
   }
 
   function setActiveCommand(key, options) {
@@ -558,27 +596,63 @@
     }
     terminalState.activeCommand = key;
     updateCommandTabs();
-    if (options && options.scroll === false) {
+    if (!options || options.hash !== false) {
+      writeHash(key);
+    }
+    if (options && options.scroll === true) {
+      const panel = document.querySelector(`.tab-panel[data-tab="${key}"]`);
+      if (panel && typeof panel.scrollIntoView === "function") {
+        try {
+          panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (error) {
+          panel.scrollIntoView();
+        }
+      }
+    }
+    // Pastikan modul yang merender saat tab terlihat ikut bangun.
+    try {
+      if (key === "news" && window.SampNewswire && typeof window.SampNewswire.onShow === "function") {
+        window.SampNewswire.onShow();
+      }
+      if (key === "cerita" && window.SampCerita && typeof window.SampCerita.onShow === "function") {
+        window.SampCerita.onShow();
+      }
+      if (key === "arsip" && window.SampPassport && typeof window.SampPassport.renderRecap === "function") {
+        window.SampPassport.renderRecap();
+      }
+      if (key === "issg" && window.SampMine && typeof window.SampMine.render === "function") {
+        window.SampMine.render();
+      }
+    } catch (error) {
+      // modul belum siap
+    }
+  }
+
+  function applyHash() {
+    if (typeof location === "undefined") {
       return;
     }
-    let target = null;
-    if (key === "issg") {
-      target = byId("worldPanel");
-    } else if (key === "server") {
-      target = document.querySelector(".chart-panel");
-    } else if (key === "news") {
-      target = document.querySelector(".world-events-card");
-    } else if (key === "vs") {
-      target = document.querySelector(".compare-panel");
-    } else if (key === "watch") {
-      target = byId("serverWatchPanel");
+    const hash = String(location.hash || "").replace(/^#/, "");
+    const lower = hash.toLowerCase();
+    if (HASH_TAB[lower]) {
+      setActiveCommand(HASH_TAB[lower], { hash: false });
+      return;
     }
-    if (target && typeof target.scrollIntoView === "function") {
+    if (lower.startsWith("s=") || lower.startsWith("n=")) {
+      // Biarkan modul paspor / newswire menangani deep link-nya.
       try {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (lower.startsWith("s=") && window.SampPassport && typeof window.SampPassport.applyHash === "function") {
+          window.SampPassport.applyHash();
+        } else if (lower.startsWith("n=") && window.SampNewswire && typeof window.SampNewswire.applyHash === "function") {
+          window.SampNewswire.applyHash();
+        }
       } catch (error) {
-        target.scrollIntoView();
+        // biarkan
       }
+      return;
+    }
+    if (!lower) {
+      setActiveCommand("issg", { hash: false });
     }
   }
 
@@ -763,7 +837,9 @@
       });
     }
 
+    window.addEventListener("hashchange", applyHash);
     updateCommandTabs();
+    applyHash();
   }
 
   function render() {
@@ -789,8 +865,10 @@
     drawLeaderboardSparklines,
     selectServer: selectServerFromTerminal,
     setActiveCommand,
+    applyHash,
     _internals: {
       baseCodeFor,
+      ensureCodeMap,
       findServerByQuery,
       getServerSharePct,
       getRankChangeInfo,

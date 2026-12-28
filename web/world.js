@@ -1721,6 +1721,17 @@
   }
 
   function renderEvents(model) {
+    // Newswire v2 punya modul sendiri; jangan sentuh panel sinyal di tab CERITA.
+    if (!byId("worldEvents")) {
+      try {
+        if (typeof window !== "undefined" && window.SampNewswire && typeof window.SampNewswire.onWorldModel === "function") {
+          window.SampNewswire.onWorldModel(model);
+        }
+      } catch (error) {
+        // biarkan modul lain
+      }
+      return;
+    }
     const container = byId("worldEvents");
     const meta = byId("worldEventsMeta");
     const allEvents = model ? model.events || [] : [];
@@ -2490,6 +2501,7 @@
     render,
     copyTextToClipboard,
     refreshEvents: () => renderEvents(worldState.model),
+    jumpToTimestamp,
     selectServer: selectMapServer,
     refreshHeatmap: loadHeatmap,
     getState: () => worldState,

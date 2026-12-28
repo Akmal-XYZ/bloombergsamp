@@ -1,4 +1,4 @@
-/* Part 9: SERVER WATCH (F5) + tab SIGNALS */
+﻿/* Part 9: SERVER WATCH (F5) + tab SIGNALS */
 
 /* ---------- Ringkasan layar pertama ---------- */
 .watch-summary {
@@ -21,7 +21,7 @@
 
 .watch-summary-kicker {
   color: var(--term-amber, #f59e0b);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -129,7 +129,7 @@
 }
 
 .watch-big-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--term-muted, #94a3b8);
 }
 
@@ -167,7 +167,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   margin-top: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--term-muted, #94a3b8);
 }
 
@@ -217,7 +217,7 @@
   background: transparent;
   color: var(--term-muted, #94a3b8);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -266,7 +266,7 @@
   background: transparent;
   color: var(--term-muted, #94a3b8);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
   text-align: left;
   cursor: pointer;
@@ -313,14 +313,14 @@
 .watch-server-meta,
 .watch-sub {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--term-muted, #94a3b8);
 }
 
 .watch-server-story {
   display: block;
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: #cbd5e1;
 }
 
@@ -338,7 +338,7 @@
   display: inline-block;
   padding: 2px 6px;
   border: 1px solid currentColor;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.03em;
   line-height: 1.25;
@@ -429,7 +429,7 @@
 .watch-bekas-sub,
 .watch-bekas-story {
   color: var(--term-muted, #94a3b8);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .watch-bekas-story {
@@ -486,7 +486,7 @@
 
 .signal-rank {
   color: var(--term-amber, #f59e0b);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .signal-title {
@@ -509,7 +509,7 @@
   border: 1px solid var(--term-line-soft, rgba(148, 163, 184, 0.35));
   border-radius: 50%;
   color: var(--term-muted, #94a3b8);
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   list-style: none;
 }
@@ -529,7 +529,7 @@
   border: 1px solid var(--term-line-soft, rgba(148, 163, 184, 0.2));
   background: #070a0f;
   color: var(--term-muted, #94a3b8);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -571,7 +571,7 @@
   align-items: baseline;
   gap: 6px;
   padding: 2px 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--term-muted, #94a3b8);
 }
 

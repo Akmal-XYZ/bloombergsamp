@@ -1802,7 +1802,8 @@ function formatWeather(value) {
 
   if (/^-?\d+$/.test(raw)) {
     const code = Number(raw);
-    return WEATHER_LABELS[code] ? `${WEATHER_LABELS[code]} (${code})` : `Code ${code}`;
+    if (code >= 23) return `Langit aneh (ID ${code})`;
+    return WEATHER_LABELS[code] ? `${WEATHER_LABELS[code]} (${code})` : `Langit aneh (ID ${code})`;
   }
 
   return raw;

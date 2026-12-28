@@ -412,6 +412,8 @@
     filter: "ALL",
     sortKey: "avg",
     sortDir: 1,
+    page: 1,
+    query: "",
     bound: false,
     lastPayloadAt: 0,
     fetching: false,
@@ -496,7 +498,17 @@
   function getFilteredServers(model) {
     if (!model) return [];
     const filter = watchState.filter;
-    const list = model.servers.filter((server) => filter === "ALL" || server.cls === filter);
+    const query = String(watchState.query || "").trim().toLowerCase();
+    const list = model.servers.filter((server) => {
+      if (filter !== "ALL" && server.cls !== filter) return false;
+      if (!query) return true;
+      const code =
+        typeof window !== "undefined" && typeof window.getServerCodeById === "function"
+          ? window.getServerCodeById(server.id) || ""
+          : "";
+      const haystack = `${server.hostname || ""} ${server.gamemode || ""} ${server.id || ""} ${code}`.toLowerCase();
+      return haystack.includes(query);
+    });
     const key = watchState.sortKey;
     const dir = watchState.sortDir;
     return list.slice().sort((left, right) => {
@@ -637,11 +649,17 @@
         return `<th scope="col"><button type="button" class="watch-sort${active ? " is-active" : ""}" data-watch-sort="${col.key}">${escapeText(col.label)}${arrow}</button></th>`;
       })
       .join("");
+    const pageSize = 15;
+    const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+    if (watchState.page > totalPages) watchState.page = totalPages;
+    if (watchState.page < 1) watchState.page = 1;
     if (!list.length) {
-      wrap.innerHTML = `<table class="watch-table"><thead><tr>${head}</tr></thead><tbody><tr><td colspan="7" class="watch-empty">Tidak ada server di kelas ${escapeText(watchState.filter)}.</td></tr></tbody></table>`;
+      wrap.innerHTML = `<table class="watch-table"><thead><tr>${head}</tr></thead><tbody><tr><td colspan="7" class="watch-empty">Tidak ada server yang cocok.</td></tr></tbody></table>`;
       return;
     }
+    const start = (watchState.page - 1) * pageSize;
     const rows = list
+      .slice(start, start + pageSize)
       .map((server) => {
         const key = server.cls.toLowerCase().replace(/\s+/g, "-");
         const code =
@@ -660,7 +678,12 @@
         </tr>`;
       })
       .join("");
-    wrap.innerHTML = `<table class="watch-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+    const pager = `<div class="watch-pager">
+      <button type="button" class="pager-button" data-watch-page="prev"${watchState.page <= 1 ? " disabled" : ""}>Previous</button>
+      <span class="watch-page-info">Halaman ${toInt(watchState.page)} / ${toInt(totalPages)} · ${toInt(list.length)} server</span>
+      <button type="button" class="pager-button" data-watch-page="next"${watchState.page >= totalPages ? " disabled" : ""}>Next</button>
+    </div>`;
+    wrap.innerHTML = `<table class="watch-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>${pager}`;
   }
 
   function renderBekas(model) {
@@ -890,7 +913,17 @@
         const chip = event.target.closest("[data-watch-filter]");
         if (!chip) return;
         watchState.filter = chip.dataset.watchFilter || "ALL";
+        watchState.page = 1;
         renderFilters(watchState.model);
+        renderTable(watchState.model);
+      });
+    }
+
+    const watchSearch = byId("watchSearch");
+    if (watchSearch) {
+      watchSearch.addEventListener("input", () => {
+        watchState.query = watchSearch.value || "";
+        watchState.page = 1;
         renderTable(watchState.model);
       });
     }
@@ -898,6 +931,21 @@
     const panel = byId("serverWatchPanel");
     if (panel) {
       panel.addEventListener("click", (event) => {
+        const pagerBtn = event.target.closest("[data-watch-page]");
+        if (pagerBtn) {
+          const dir = pagerBtn.dataset.watchPage;
+          watchState.page += dir === "next" ? 1 : -1;
+          renderTable(watchState.model);
+          const wrap = byId("watchTableWrap");
+          if (wrap && typeof wrap.scrollIntoView === "function") {
+            try {
+              wrap.scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (error) {
+              wrap.scrollIntoView();
+            }
+          }
+          return;
+        }
         const sortBtn = event.target.closest("[data-watch-sort]");
         if (sortBtn) {
           const key = sortBtn.dataset.watchSort || "avg";
@@ -907,6 +955,7 @@
             watchState.sortKey = key;
             watchState.sortDir = key === "name" || key === "cls" ? 1 : 1;
           }
+          watchState.page = 1;
           renderTable(watchState.model);
           return;
         }

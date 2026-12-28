@@ -4,89 +4,37 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
-  <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261228_3">
-  <link rel="stylesheet" href="world.css?v=20261228_3">
-  <link rel="stylesheet" href="terminal.css?v=20261228_3">
-  <link rel="stylesheet" href="radar.css?v=20261228_3">
+  <title>ISSG — SA-MP Server Monitor</title>
+  <link rel="stylesheet" href="style.css?v=20261228_4">
+  <link rel="stylesheet" href="world.css?v=20261228_4">
+  <link rel="stylesheet" href="terminal.css?v=20261228_4">
+  <link rel="stylesheet" href="radar.css?v=20261228_4">
+  <link rel="stylesheet" href="hidup.css?v=20261228_4">
   <style>
-    .chart-panel .panel-head {
-      align-items: flex-start;
-      gap: 16px;
-    }
-
-    .chart-controls {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      gap: 10px;
-      width: 100%;
-    }
-
-    .timeframe-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: flex-end;
-    }
-
-    .timeframe-button {
-      border-radius: 999px;
-      padding: 8px 12px;
-      min-width: 76px;
-    }
-
-    .timeframe-button.is-active {
-      border-color: rgba(245, 158, 11, 0.45);
-      background: rgba(245, 158, 11, 0.18);
-      color: #f8fafc;
-    }
-
-    .chart-control-select {
-      min-width: 280px;
-    }
-
-    .chart-search-input {
-      min-width: 280px;
-    }
-
-    .chart-context {
-      margin: 6px 0 0;
-      color: #94a3b8;
-      font-size: 0.92rem;
-      line-height: 1.45;
-    }
-
-    .meta-grid {
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    }
-
+    .chart-panel .panel-head { align-items: flex-start; gap: 16px; }
+    .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; width: 100%; min-width: 0; max-width: 100%; }
+    .chart-controls > * { max-width: 100%; min-width: 0; }
+    .timeframe-group { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .timeframe-button { border-radius: 999px; padding: 8px 12px; min-width: 76px; }
+    .timeframe-button.is-active { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.18); color: #f8fafc; }
+    .chart-control-select { min-width: 280px; }
+    .chart-search-input { min-width: 280px; }
+    .chart-context { margin: 6px 0 0; color: #94a3b8; font-size: 0.92rem; line-height: 1.45; }
+    .meta-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
     @media (max-width: 1100px) {
-      .chart-controls {
-        justify-content: stretch;
-      }
-
-      .timeframe-group {
-        justify-content: flex-start;
-      }
-
-      .chart-control-select {
-        min-width: 0;
-        width: 100%;
-      }
+      .chart-controls { justify-content: stretch; }
+      .timeframe-group { justify-content: flex-start; }
+      .chart-control-select { min-width: 0; width: 100%; }
+      .chart-search-input { min-width: 0; width: 100%; }
+      .timeframe-group { min-width: 0; max-width: 100%; }
     }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <script>
-    if (!window.Chart) {
-      document.write('<script src="vendor/chart.umd.min.js"><\\/script>');
-    }
-  </script>
+  <script src="vendor/chart.umd.min.js"></script>
 </head>
 <body>
   <div id="loadingOverlay" class="loading-overlay" aria-hidden="true">
     <div class="loading-card">
-      <strong>Refreshing dataâ€¦</strong>
+      <strong>Refreshing data…</strong>
       <span>Mohon tunggu sebentar</span>
     </div>
   </div>
@@ -100,6 +48,8 @@
       <button type="button" class="command-tab" data-command="news" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F3</span> NEWS</button>
       <button type="button" class="command-tab" data-command="vs" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F4</span> VS</button>
       <button type="button" class="command-tab" data-command="watch" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F5</span> WATCH</button>
+      <button type="button" class="command-tab" data-command="cerita" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F6</span> CERITA</button>
+      <button type="button" class="command-tab" data-command="arsip" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F7</span> ARSIP</button>
     </div>
     <div class="command-search">
       <span class="command-search-label" aria-hidden="true">CARI</span>
@@ -107,425 +57,484 @@
       <datalist id="commandServerList"></datalist>
     </div>
   </nav>
+
   <div class="shell">
-    <section id="issgStrip" class="issg-strip" aria-label="Indikator ISSG"></section>
-    <header class="masthead">
+    <header class="masthead masthead-slim">
       <div>
-        <p class="eyebrow">LOCAL-FIRST ANALYTICS</p>
+        <p class="eyebrow">ISSG · LOCAL-FIRST ANALYTICS</p>
         <h1>SA-MP Server Monitor</h1>
-        <p class="subhead">Terminal pemantauan server SA-MP Indonesia: live, historis, dan analisis.</p>
       </div>
       <div class="actions">
+        <span class="meta-note issg-meta">Update <b id="snapshotTime">—</b> · <b id="rowCount">0</b> baris</span>
+        <span id="dataSource" class="meta-note">—</span>
+        <span id="statusMessage" class="meta-note" role="status" aria-live="polite"></span>
         <button id="refreshButton" class="action-button">Refresh Data</button>
         <label class="action-button file-button" for="filePicker">Load CSV</label>
         <input id="filePicker" type="file" accept=".csv,text/csv">
       </div>
     </header>
 
-    <section id="worldPanel" class="panel world-panel" aria-label="ISSG Live Monitor">
-      <div class="world-head">
-        <div>
-          <span class="panel-label">ISSG LIVE MONITOR</span>
-          <h2>Terminal Pemantauan Server SA-MP Indonesia</h2>
-        </div>
-        <div class="world-head-actions">
+    <!-- ============ F1 ISSG ============ -->
+    <section id="tab-issg" class="tab-panel" data-tab="issg">
+      <section id="issgNumbers" class="panel issg-numbers" aria-label="Angka ISSG">
+        <div class="world-head">
+          <div>
+            <span class="panel-label">ISSG LIVE MONITOR</span>
+            <h2>Angka ISSG sekarang</h2>
+          </div>
           <span class="world-signal"><i class="world-pulse-dot" aria-hidden="true"></i><span id="worldSignalText">Menunggu sinyal</span></span>
-          <button id="worldFullscreenBtn" class="action-button" type="button">Layar Penuh</button>
         </div>
-      </div>
-      <div class="world-pulse" id="worldPulse">
-        <div class="world-pulse-main">
-          <span class="status-label">ISSG | TOTAL PEMAIN</span>
-          <strong id="worldPopulation" class="world-population">0</strong>
-          <span id="worldPulseStatus" class="world-pulse-status">Menunggu sinyal</span>
+        <div class="world-pulse" id="worldPulse">
+          <div class="world-pulse-main">
+            <span class="status-label">ISSG | TOTAL PEMAIN</span>
+            <strong id="worldPopulation" class="world-population">0</strong>
+            <span id="worldPulseStatus" class="world-pulse-status">Menunggu sinyal</span>
+          </div>
+          <div class="world-pulse-stats">
+            <div><span class="status-label">SERVER AKTIF</span><strong id="worldActive">0</strong></div>
+            <div><span class="status-label">Jam WIB</span><strong id="worldClock">--.-- WIB</strong></div>
+            <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">—</strong></div>
+          </div>
         </div>
-        <div class="world-pulse-stats">
-          <div><span class="status-label">SERVER AKTIF</span><strong id="worldActive">0</strong></div>
-          <div><span class="status-label">Jam WIB</span><strong id="worldClock">--.-- WIB</strong></div>
-          <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">â€”</strong></div>
+        <section id="issgStrip" class="issg-strip" aria-label="Indikator ISSG"></section>
+      </section>
+
+      <section id="serverGue" class="panel server-gue" aria-label="Server Gue"></section>
+
+      <section id="issgTopNews" class="panel issg-topnews" aria-label="3 berita teratas">
+        <div class="world-card-head">
+          <span class="panel-label">3 BERITA TERATAS · 24 JAM</span>
+          <button type="button" class="action-button" id="issgTopNewsMore">Buka F3 NEWS →</button>
         </div>
-      </div>
-      <div id="watchSummary" class="watch-summary" role="button" tabindex="0" aria-label="Ringkasan Server Watch — buka panel F5"></div>
-      <div class="world-main-grid">
-        <div class="world-map-card">
-          <div class="world-card-head">
+        <div id="issgTopNewsBody" class="issg-topnews-body"><p class="world-empty">Memuat berita…</p></div>
+      </section>
+
+      <section id="koranBox" class="panel koran-panel" aria-label="Koran SA-MP">
+        <div class="world-card-head">
+          <span class="panel-label">KORAN SA-MP</span>
+          <span id="koranEdition" class="world-meta">—</span>
+        </div>
+        <div id="koranBody" class="koran-body"><p class="world-empty">Menyusun koran…</p></div>
+      </section>
+
+      <section id="worldPanel" class="panel world-panel" aria-label="ISSG Market Map">
+        <div class="world-head">
+          <div>
             <span class="panel-label">ISSG MARKET MAP</span>
-            <span id="worldMapMeta" class="world-meta">â€”</span>
+            <h2>Peta pasar server</h2>
           </div>
-          <div id="worldMap" class="world-map" role="img" aria-label="Peta pasar server ISSG"></div>
-          <button type="button" id="worldMapEmptyBox" class="world-map-empty-box" aria-label="Server Kosong — buka Server Watch">Server Kosong (0)</button>
-          <div id="worldMapTip" class="world-map-tip" hidden></div>
-        </div>
-        <aside class="world-events-card">
-          <div class="world-card-head">
-            <span class="panel-label">ISSG NEWSWIRE</span>
-            <span id="worldEventsMeta" class="world-meta">0 berita</span>
-          </div>
-          <div class="news-toolbar">
-            <div id="newsTabs" class="news-tabs" role="tablist" aria-label="Filter berita">
-              <button type="button" class="news-tab is-active" data-news-tab="flash">FLASH</button>
-              <button type="button" class="news-tab" data-news-tab="all">ALL</button>
-              <button type="button" class="news-tab" data-news-tab="pinned">&#9733; SERVER SAYA</button>
-              <button type="button" class="news-tab news-tab-signals" data-news-tab="signals">SIGNALS</button>
-            </div>
-            <div class="news-filters">
-              <select id="newsTypeFilter" class="news-filter" aria-label="Filter jenis berita">
-                <option value="">Semua jenis</option>
-              </select>
-              <select id="newsHourFilter" class="news-filter" aria-label="Filter jam">
-                <option value="">Semua jam</option>
-              </select>
-              <input id="newsServerFilter" class="news-filter news-server-input" type="search" placeholder="kode server" maxlength="10" aria-label="Filter kode server">
-              <button type="button" id="newsCopyBrief" class="action-button news-copy-button">Copy Brief</button>
-            </div>
-          </div>
-          <div id="worldEvents" class="world-events"></div>
-          <div id="signalsPanel" class="signals-panel" hidden>
-            <div id="signalsBody" class="signals-body"><p class="world-empty">Memuat indikator…</p></div>
-          </div>
-        </aside>
-      </div>
-      <div class="world-time world-extra" id="worldTime">
-        <div class="world-card-head">
-          <span class="panel-label">REPLAY</span>
-          <strong id="worldTimeLabel" class="world-time-label">Langsung</strong>
-        </div>
-        <div class="world-time-controls">
-          <button id="worldPlayBtn" class="action-button world-play-button" type="button">Play</button>
-          <input id="worldSlider" class="world-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Putar waktu">
-        </div>
-        <p id="worldGapNotice" class="world-gap-notice" hidden></p>
-      </div>
-      <div class="world-lower world-extra">
-        <div class="world-balance-card" id="worldBalance">
-          <div class="world-card-head">
-            <span class="panel-label">KONSENTRASI PASAR</span>
-            <span id="worldGiniBadge" class="world-meta">â€”</span>
-          </div>
-          <p id="worldTop3Line" class="world-balance-line">Belum ada data.</p>
-          <div class="world-movers">
-            <div>
-              <span class="status-label">TOP GAINERS</span>
-              <ul id="worldGainers" class="world-mover-list"></ul>
-            </div>
-            <div>
-              <span class="status-label">TOP LOSERS</span>
-              <ul id="worldLosers" class="world-mover-list"></ul>
-            </div>
+          <div class="world-head-actions">
+            <span id="worldMapMeta" class="world-meta">—</span>
+            <button id="worldFullscreenBtn" class="action-button" type="button">Layar Penuh</button>
           </div>
         </div>
-        <div class="world-rhythm-card" id="worldRhythm">
-          <div class="world-card-head">
-            <span class="panel-label">PEAK HOURS (HEATMAP)</span>
-            <span id="worldRhythmMeta" class="world-meta">7 hari Â· blok 2 jam WIB</span>
-          </div>
-          <div id="worldHeatmap" class="world-heatmap"></div>
-          <p id="worldRhythmSummary" class="world-rhythm-summary"></p>
-        </div>
-      </div>
-    </section>
-
-    <section id="serverWatchPanel" class="panel watch-panel" aria-label="Server Watch — radar server terbengkalai">
-      <div class="panel-head">
-        <div>
-          <span class="panel-label">SERVER WATCH · F5</span>
-          <h2>Radar Server Terbengkalai</h2>
-          <p id="watchHeadline" class="chart-context">Memuat radar server…</p>
-        </div>
-        <span id="watchMeta" class="world-meta">—</span>
-      </div>
-      <div id="watchBig" class="watch-big-grid">
-        <p class="world-empty">Memuat data leaderboard…</p>
-      </div>
-      <div id="watchComposition" class="watch-composition"></div>
-      <div id="watchFilters" class="watch-filters" role="group" aria-label="Filter kelas server"></div>
-      <div id="watchTableWrap" class="watch-table-wrap">
-        <p class="world-empty">Menunggu data leaderboard…</p>
-      </div>
-      <div class="watch-bekas-block">
-        <div class="world-card-head">
-          <span class="panel-label">BEKAS RAMAI</span>
-          <span class="world-meta">rec ≥ 30 · pemain sekarang ≤ 10% record</span>
-        </div>
-        <div id="watchBekas" class="watch-bekas-grid"></div>
-      </div>
-    </section>
-
-    <section class="overview-grid">
-      <article class="panel metric">
-        <span class="panel-label">Total Players (Total Pemain)</span>
-        <strong id="totalPlayers" class="metric-value">0</strong>
-        <span id="playerDelta" class="delta neutral">0</span>
-      </article>
-      <article class="panel metric">
-        <span class="panel-label">Active Servers (Server Aktif)</span>
-        <strong id="activeServers" class="metric-value">0</strong>
-        <span id="serverDelta" class="delta neutral">0</span>
-      </article>
-      <article class="panel metric">
-        <span class="panel-label">Tracked Servers (Server Terpantau)</span>
-        <strong id="trackedServers" class="metric-value">0</strong>
-        <span class="meta-note">Grouped by ip:port</span>
-      </article>
-      <article class="panel metric">
-        <span class="panel-label">ISSG (Indeks Statistik Server Gabungan)</span>
-        <strong id="issgValue" class="metric-value">0.00</strong>
-        <span id="issgDelta" class="delta neutral">0.00 | 0.00%</span>
-      </article>
-    </section>
-
-    <main class="dashboard-stack">
-      <section class="panel chart-panel">
-        <div class="panel-head">
-          <div>
-            <span class="panel-label">Server Chart (Grafik Server)</span>
-          </div>
-          <div class="chart-controls">
-            <div id="timeframeControls" class="timeframe-group"></div>
-            <input
-              id="serverSearchInput"
-              class="search-input chart-search-input"
-              type="search"
-              placeholder="Cari series chart / Search chart"
-            >
-            <select id="serverSelect" class="server-select chart-control-select"></select>
-          </div>
-        </div>
-        <div class="meta-grid">
-          <div class="meta-chip">
-            <span class="status-label">Server</span>
-            <strong id="serverIdentity">-</strong>
-          </div>
-          <div class="meta-chip">
-            <span class="status-label">Gamemode</span>
-            <strong id="serverGamemode">N/A</strong>
-          </div>
-          <div class="meta-chip">
-            <span class="status-label">Map</span>
-            <strong id="serverMap">N/A</strong>
-          </div>
-          <div class="meta-chip">
-            <span class="status-label">Server Time (Waktu Server)</span>
-            <strong id="serverTime">N/A</strong>
-          </div>
-          <div class="meta-chip">
-            <span class="status-label">Weather (Cuaca)</span>
-            <strong id="serverWeather">N/A</strong>
-          </div>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="serverChart"></canvas>
-        </div>
-        <div class="tracking-strip">
-          <div class="meta-chip">
-            <span class="status-label">Tracking Since (Mulai Terekam)</span>
-            <strong id="trackingSince">-</strong>
+        <div class="world-main-grid is-map-only">
+          <div class="world-map-card">
+            <div id="worldMap" class="world-map" role="img" aria-label="Peta pasar server ISSG"></div>
+            <button type="button" id="worldMapEmptyBox" class="world-map-empty-box" aria-label="Server Kosong — buka Server Watch">Server Kosong (0)</button>
+            <div id="worldMapTip" class="world-map-tip" hidden></div>
           </div>
         </div>
       </section>
 
-    <section class="panel insights-panel">
-      <div class="panel-head">
-        <div>
-          <span id="insightPanelLabel" class="panel-label">SERVER INTELLIGENCE</span>
-          <h2>Ringkasan Analis</h2>
-        </div>
-        <details id="insightMore" class="insight-more" hidden>
-          <summary>Headline lain</summary>
-          <ul id="insightHeadlines" class="headline-list"></ul>
-        </details>
-      </div>
-      <div id="insightHero" class="insight-hero">
-        <h3 id="insightHeadline" class="insight-headline">-</h3>
-        <div class="insight-keynums">
-          <div class="insight-keynum">
-            <span class="status-label">PEMAIN</span>
-            <strong id="insightKeyPlayers">-</strong>
-            <span id="insightKeyPlayersSub" class="insight-key-sub">-</span>
+      <details id="issgExtra" class="panel issg-extra">
+        <summary>Replay, Konsentrasi Pasar &amp; Heatmap (7 hari)</summary>
+        <div class="world-time world-extra" id="worldTime">
+          <div class="world-card-head">
+            <span class="panel-label">REPLAY</span>
+            <strong id="worldTimeLabel" class="world-time-label">Langsung</strong>
           </div>
-          <div class="insight-keynum">
-            <span id="insightKeyChangeLabel" class="status-label">PERUBAHAN</span>
-            <strong id="insightKeyChange">-</strong>
-            <span id="insightKeyChangeSub" class="insight-key-sub">-</span>
+          <div class="world-time-controls">
+            <button id="worldPlayBtn" class="action-button world-play-button" type="button">Play</button>
+            <input id="worldSlider" class="world-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Putar waktu">
           </div>
-          <div class="insight-keynum">
-            <span id="insightKeyRankLabel" class="status-label">RANK / SHARE</span>
-            <strong id="insightKeyRank">-</strong>
-            <span id="insightKeyRankSub" class="insight-key-sub">-</span>
+          <p id="worldGapNotice" class="world-gap-notice" hidden></p>
+        </div>
+        <div class="world-lower world-extra">
+          <div class="world-balance-card" id="worldBalance">
+            <div class="world-card-head">
+              <span class="panel-label">KONSENTRASI PASAR</span>
+              <span id="worldGiniBadge" class="world-meta">—</span>
+            </div>
+            <p id="worldTop3Line" class="world-balance-line">Belum ada data.</p>
+            <div class="world-movers">
+              <div>
+                <span class="status-label">TOP GAINERS</span>
+                <ul id="worldGainers" class="world-mover-list"></ul>
+              </div>
+              <div>
+                <span class="status-label">TOP LOSERS</span>
+                <ul id="worldLosers" class="world-mover-list"></ul>
+              </div>
+            </div>
+          </div>
+          <div class="world-rhythm-card" id="worldRhythm">
+            <div class="world-card-head">
+              <span class="panel-label">PEAK HOURS (HEATMAP)</span>
+              <span id="worldRhythmMeta" class="world-meta">7 hari · blok 2 jam WIB</span>
+            </div>
+            <div id="worldHeatmap" class="world-heatmap"></div>
+            <p id="worldRhythmSummary" class="world-rhythm-summary"></p>
           </div>
         </div>
-        <div class="insight-brief">
-          <span class="panel-label">THE BRIEF</span>
-          <p id="insightSummary" class="insight-summary">
-            Pilih server atau ISSG Intelligence untuk melihat ringkasan kondisi, pola, dan kesehatan datanya.
-          </p>
-        </div>
-      </div>
-      <div id="insightCards" class="insight-grid">
-        <article class="insight-card">
-          <span class="status-label">Insight</span>
-          <strong>Waiting for data...</strong>
-          <p>Insight akan muncul setelah CSV berhasil dimuat.</p>
+      </details>
+    </section>
+
+    <!-- ============ F2 SERVER ============ -->
+    <section id="tab-server" class="tab-panel" data-tab="server" hidden>
+      <section class="overview-grid">
+        <article class="panel metric">
+          <span class="panel-label">Total Players (Total Pemain)</span>
+          <strong id="totalPlayers" class="metric-value">0</strong>
+          <span id="playerDelta" class="delta neutral">0</span>
         </article>
-      </div>
+        <article class="panel metric">
+          <span class="panel-label">Active Servers (Server Aktif)</span>
+          <strong id="activeServers" class="metric-value">0</strong>
+          <span id="serverDelta" class="delta neutral">0</span>
+        </article>
+        <article class="panel metric">
+          <span class="panel-label">Tracked Servers (Server Terpantau)</span>
+          <strong id="trackedServers" class="metric-value">0</strong>
+          <span class="meta-note">Grouped by ip:port</span>
+        </article>
+        <article class="panel metric">
+          <span class="panel-label">ISSG (Indeks Statistik Server Gabungan)</span>
+          <strong id="issgValue" class="metric-value">0.00</strong>
+          <span id="issgDelta" class="delta neutral">0.00 | 0.00%</span>
+        </article>
+      </section>
+
+      <main class="dashboard-stack">
+        <section class="panel chart-panel">
+          <div class="panel-head">
+            <div>
+              <span class="panel-label">Server Chart (Grafik Server)</span>
+              <h2 id="chartTitle">Player Trend (Pergerakan Pemain)</h2>
+              <p id="chartContext" class="chart-context">WIB view with flexible time range.</p>
+            </div>
+            <div class="chart-controls">
+              <div id="timeframeControls" class="timeframe-group"></div>
+              <input id="serverSearchInput" class="search-input chart-search-input" type="search" placeholder="Cari series chart / Search chart">
+              <select id="serverSelect" class="server-select chart-control-select"></select>
+            </div>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-chip">
+              <span class="status-label">Server</span>
+              <strong id="serverIdentity">-</strong>
+            </div>
+            <div class="meta-chip">
+              <span class="status-label">Gamemode</span>
+              <strong id="serverGamemode">N/A</strong>
+            </div>
+            <div class="meta-chip">
+              <span class="status-label">Map</span>
+              <strong id="serverMap">N/A</strong>
+            </div>
+            <div class="meta-chip">
+              <span class="status-label">Server Time (Waktu Server)</span>
+              <strong id="serverTime">N/A</strong>
+            </div>
+            <div class="meta-chip">
+              <span class="status-label">Weather (Cuaca)</span>
+              <strong id="serverWeather">N/A</strong>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="serverChart"></canvas>
+          </div>
+          <div class="tracking-strip">
+            <div class="meta-chip">
+              <span class="status-label">Tracking Since (Mulai Terekam)</span>
+              <strong id="trackingSince">-</strong>
+            </div>
+            <button type="button" id="openPassportFromChart" class="action-button">Buka Paspor Server →</button>
+          </div>
+        </section>
+
+        <section class="panel insights-panel">
+          <div class="panel-head">
+            <div>
+              <span id="insightPanelLabel" class="panel-label">SERVER INTELLIGENCE</span>
+              <h2>Ringkasan Analis</h2>
+            </div>
+            <details id="insightMore" class="insight-more" hidden>
+              <summary>Headline lain</summary>
+              <ul id="insightHeadlines" class="headline-list"></ul>
+            </details>
+          </div>
+          <div id="insightHero" class="insight-hero">
+            <h3 id="insightHeadline" class="insight-headline">-</h3>
+            <div class="insight-keynums">
+              <div class="insight-keynum">
+                <span class="status-label">PEMAIN</span>
+                <strong id="insightKeyPlayers">-</strong>
+                <span id="insightKeyPlayersSub" class="insight-key-sub">-</span>
+              </div>
+              <div class="insight-keynum">
+                <span class="status-label" id="insightKeyChangeLabel">PERUBAHAN</span>
+                <strong id="insightKeyChange">-</strong>
+                <span id="insightKeyChangeSub" class="insight-key-sub">-</span>
+              </div>
+              <div class="insight-keynum">
+                <span class="status-label" id="insightKeyRankLabel">RANK / SHARE</span>
+                <strong id="insightKeyRank">-</strong>
+                <span id="insightKeyRankSub" class="insight-key-sub">-</span>
+              </div>
+            </div>
+            <div class="insight-brief">
+              <span class="panel-label">THE BRIEF</span>
+              <p id="insightSummary" class="insight-summary">
+                Pilih server atau ISSG Intelligence untuk melihat ringkasan kondisi, pola, dan kesehatan datanya.
+              </p>
+            </div>
+          </div>
+          <details class="insight-grid-more">
+            <summary>Rincian kartu analis (buka untuk lihat semua)</summary>
+            <div id="insightCards" class="insight-grid">
+              <article class="insight-card">
+                <span class="status-label">Insight</span>
+                <strong>Waiting for data...</strong>
+                <p>Insight akan muncul setelah CSV berhasil dimuat.</p>
+              </article>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel table-panel">
+          <div class="panel-head">
+            <div>
+              <span class="panel-label">Top Servers (Server Teratas)</span>
+              <h2 id="leaderboardTitle">Current Leaders (Peringkat Saat Ini)</h2>
+            </div>
+            <div class="chart-controls">
+              <select id="leaderboardMode" class="server-select chart-control-select">
+                <option value="realtime">Realtime</option>
+                <option value="tracked">Tracked Monthly</option>
+              </select>
+              <select id="leaderboardMonth" class="server-select chart-control-select" disabled>
+                <option value="">Pilih bulan / Select month</option>
+              </select>
+              <input id="searchInput" class="search-input" type="search" placeholder="Cari server / Search server">
+            </div>
+          </div>
+          <p id="leaderboardMeta" class="leaderboard-meta">
+            Realtime mode menampilkan leaderboard berdasarkan snapshot terbaru.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th class="pin-cell" aria-label="Watchlist">★</th>
+                  <th>Server</th>
+                  <th id="playersHeader">Players</th>
+                  <th id="capacityHeader" class="col-optional">Capacity</th>
+                  <th id="deltaHeader">Delta</th>
+                  <th id="shareHeader">Share</th>
+                  <th id="recordHeader" class="col-optional">Record</th>
+                  <th id="rankHeader">Rank Δ</th>
+                  <th id="sparkHeader">Trend</th>
+                </tr>
+              </thead>
+              <tbody id="serverTableBody">
+                <tr><td colspan="10" class="empty-state">No data loaded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <button id="prevPageButton" class="pager-button">Previous</button>
+            <span id="pageIndicator">Page 1 / 1</span>
+            <button id="nextPageButton" class="pager-button">Next</button>
+          </div>
+        </section>
+      </main>
     </section>
 
-      <section class="panel table-panel">
-        <div class="panel-head">
+    <!-- ============ F3 NEWS ============ -->
+    <section id="tab-news" class="tab-panel" data-tab="news" hidden>
+      <section id="newswireV2" class="panel newsv2-panel" aria-label="Newswire ISSG">
+        <div class="newsv2-head">
           <div>
-            <span class="panel-label">Top Servers (Server Teratas)</span>
-            <h2 id="leaderboardTitle">Current Leaders (Peringkat Saat Ini)</h2>
+            <span class="panel-label">ISSG NEWSWIRE v2 · 24 JAM</span>
+            <h2>Kabar server SA-MP Indonesia</h2>
+            <p id="newsv2Since" class="chart-context">Memuat berita…</p>
           </div>
-          <div class="chart-controls">
-            <select id="leaderboardMode" class="server-select chart-control-select">
-              <option value="realtime">Realtime</option>
-              <option value="tracked">Tracked Monthly</option>
-            </select>
-            <select id="leaderboardMonth" class="server-select chart-control-select" disabled>
-              <option value="">Pilih bulan / Select month</option>
-            </select>
-            <input id="searchInput" class="search-input" type="search" placeholder="Cari server / Search server">
+          <div class="newsv2-modes" role="tablist" aria-label="Mode newswire">
+            <button type="button" class="newsv2-mode is-active" data-news-mode="home" role="tab" aria-selected="true">BERANDA</button>
+            <button type="button" class="newsv2-mode" data-news-mode="latest" role="tab" aria-selected="false">TERBARU</button>
+            <button type="button" class="newsv2-mode" data-news-mode="mine" role="tab" aria-selected="false">SERVER GUE</button>
           </div>
         </div>
-        <p id="leaderboardMeta" class="leaderboard-meta">
-          Realtime mode menampilkan leaderboard berdasarkan snapshot terbaru.
-        </p>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th class="pin-cell" aria-label="Watchlist">★</th>
-                <th>Server</th>
-                <th id="playersHeader">Players</th>
-                <th id="capacityHeader" class="col-optional">Capacity</th>
-                <th id="deltaHeader">Delta</th>
-                <th id="shareHeader">Share</th>
-                <th id="recordHeader" class="col-optional">Record</th>
-                <th id="rankHeader">Rank Δ</th>
-                <th id="sparkHeader">Trend</th>
-              </tr>
-            </thead>
-            <tbody id="serverTableBody">
-              <tr>
-                <td colspan="10" class="empty-state">No data loaded yet.</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="newsv2-tools">
+          <div id="newsv2Chips" class="newsv2-chips" role="group" aria-label="Kategori berita"></div>
+          <input id="newsv2Search" class="search-input newsv2-search" type="search" placeholder="Cari berita / server" aria-label="Cari berita">
         </div>
-
-        <div class="table-footer">
-          <button id="prevPageButton" class="pager-button">Previous</button>
-          <span id="pageIndicator">Page 1 / 1</span>
-          <button id="nextPageButton" class="pager-button">Next</button>
+        <div class="newsv2-layout">
+          <div class="newsv2-list-col">
+            <div id="newsv2List" class="newsv2-list"><p class="world-empty">Memuat berita…</p></div>
+            <button type="button" id="newsv2More" class="action-button newsv2-more" hidden>Muat 20 lagi</button>
+          </div>
+          <aside id="newsv2Detail" class="newsv2-detail" hidden aria-label="Detail berita"></aside>
         </div>
       </section>
-    </main>
-
-
-    <section class="panel compare-panel">
-      <div class="panel-head">
-        <div>
-          <span class="panel-label">Compare (VS)</span>
-          <h2>Server Comparison (Perbandingan 2 Server)</h2>
-          <p id="compareNote" class="chart-context">Range tetap: 30 hari terakhir.</p>
-        </div>
-      </div>
-
-      <div class="compare-controls">
-        <div class="compare-side">
-          <span class="status-label">Server A</span>
-          <input
-            id="compareSearchInputA"
-            class="search-input chart-search-input"
-            type="search"
-            placeholder="Cari Server A"
-          >
-          <select id="compareSelectA" class="server-select chart-control-select"></select>
-        </div>
-
-        <div class="compare-side">
-          <span class="status-label">Server B</span>
-          <input
-            id="compareSearchInputB"
-            class="search-input chart-search-input"
-            type="search"
-            placeholder="Cari Server B"
-          >
-          <select id="compareSelectB" class="server-select chart-control-select"></select>
-        </div>
-      </div>
-
-      <div id="compareStats" class="compare-stats">
-        <div class="compare-empty-state">Pilih Server A dan Server B untuk mulai compare.</div>
-      </div>
-
-      <div class="compare-chart-head">
-        <span class="panel-label">GRAFIK DUEL · 30 HARI</span>
-        <button id="compareCopyButton" type="button" class="action-button compare-copy-btn">Copy hasil duel</button>
-      </div>
-      <div class="compare-chart-box">
-        <canvas id="compareChart" aria-label="Grafik duel dua server"></canvas>
-      </div>
     </section>
 
-    <section class="panel history-panel" id="historyPanel">
-      <div class="panel-head">
-        <div>
-          <span class="panel-label">ARSIP HARIAN</span>
-          <h2>Kabar SA-MP Indonesia</h2>
-          <p id="historyContext" class="chart-context">Rekaman harian ISSG: rata-rata 7 hari ini vs 7 hari sebelumnya.</p>
+    <!-- ============ F4 VS ============ -->
+    <section id="tab-vs" class="tab-panel" data-tab="vs" hidden>
+      <section class="panel compare-panel">
+        <div class="panel-head">
+          <div>
+            <span class="panel-label">Compare (VS)</span>
+            <h2>Server Comparison (Perbandingan 2 Server)</h2>
+            <p id="compareNote" class="chart-context">Range tetap: 30 hari terakhir.</p>
+          </div>
         </div>
-      </div>
-
-      <p id="historyDisclaimer" class="history-disclaimer">Memuat arsip harian…</p>
-
-      <div class="history-grid">
-        <div class="history-card">
-          <span class="panel-label">RATA-RATA 7 HARI TERAKHIR</span>
-          <strong id="historyAvgNow" class="history-big">—</strong>
-          <span id="historyAvgNowSub" class="history-sub">—</span>
+        <div class="compare-controls">
+          <div class="compare-side">
+            <span class="status-label">Server A</span>
+            <input id="compareSearchInputA" class="search-input chart-search-input" type="search" placeholder="Cari Server A">
+            <select id="compareSelectA" class="server-select chart-control-select"></select>
+          </div>
+          <div class="compare-side">
+            <span class="status-label">Server B</span>
+            <input id="compareSearchInputB" class="search-input chart-search-input" type="search" placeholder="Cari Server B">
+            <select id="compareSelectB" class="server-select chart-control-select"></select>
+          </div>
         </div>
-        <div class="history-card">
-          <span class="panel-label">RATA-RATA 7 HARI SEBELUMNYA</span>
-          <strong id="historyAvgPrev" class="history-big">—</strong>
-          <span id="historyAvgPrevSub" class="history-sub">—</span>
+        <div id="compareStats" class="compare-stats">
+          <div class="compare-empty-state">Pilih Server A dan Server B untuk mulai compare.</div>
         </div>
-        <div class="history-card">
-          <span class="panel-label">PERUBAHAN</span>
-          <strong id="historyDelta" class="history-big history-delta-text">—</strong>
-          <span id="historyDeltaSub" class="history-sub">—</span>
+        <div class="compare-chart-head">
+          <span class="panel-label">GRAFIK DUEL · 30 HARI</span>
+          <button id="compareCopyButton" type="button" class="action-button compare-copy-btn">Copy hasil duel</button>
         </div>
-      </div>
-
-      <div class="history-trends">
-        <div class="history-trend-col">
-          <h3 class="history-h3">SERVER NAIK DAUN</h3>
-          <ol id="historyRising" class="history-list"><li class="history-empty">Memuat…</li></ol>
+        <div class="compare-chart-box">
+          <canvas id="compareChart" aria-label="Grafik duel dua server"></canvas>
         </div>
-        <div class="history-trend-col">
-          <h3 class="history-h3">SERVER MENYUSUT</h3>
-          <ol id="historyShrinking" class="history-list"><li class="history-empty">Memuat…</li></ol>
-        </div>
-      </div>
-
-      <div class="history-lookup">
-        <div class="history-lookup-head">
-          <h3 class="history-h3">SERVER LAMA LU APA KABAR?</h3>
-          <span class="history-sub">Cari nama server → lihat grafik hariannya.</span>
-        </div>
-        <div class="history-lookup-bar">
-          <input id="historyServerSearch" class="search-input" type="search" list="historyServerList" placeholder="ketik nama server, mis. Vice" autocomplete="off" spellcheck="false">
-          <datalist id="historyServerList"></datalist>
-          <button id="historyServerGo" type="button" class="action-button">Lihat</button>
-        </div>
-        <p id="historyServerResult" class="history-sub history-server-result">Belum ada server dipilih. Ketik nama server lalu tekan Lihat.</p>
-        <div class="history-chart-box is-empty">
-          <canvas id="historyServerChart" aria-label="Grafik harian server"></canvas>
-        </div>
-      </div>
+      </section>
     </section>
+
+    <!-- ============ F5 WATCH ============ -->
+    <section id="tab-watch" class="tab-panel" data-tab="watch" hidden>
+      <section id="watchSummary" class="watch-summary" role="button" tabindex="0" aria-label="Ringkasan Server Watch"></section>
+      <section id="serverWatchPanel" class="panel watch-panel" aria-label="Server Watch — radar server terbengkalai">
+        <div class="panel-head">
+          <div>
+            <span class="panel-label">SERVER WATCH · F5</span>
+            <h2>Radar Server Terbengkalai</h2>
+            <p id="watchHeadline" class="chart-context">Memuat radar server…</p>
+          </div>
+          <span id="watchMeta" class="world-meta">—</span>
+        </div>
+        <div id="watchBig" class="watch-big-grid">
+          <p class="world-empty">Memuat data leaderboard…</p>
+        </div>
+        <div id="watchComposition" class="watch-composition"></div>
+        <div class="watch-tools">
+          <div id="watchFilters" class="watch-filters" role="group" aria-label="Filter kelas server"></div>
+          <input id="watchSearch" class="search-input watch-search" type="search" placeholder="Cari nama atau kode server" aria-label="Cari server di Server Watch" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="watchTableWrap" class="watch-table-wrap">
+          <p class="world-empty">Menunggu data leaderboard…</p>
+        </div>
+        <div class="watch-bekas-block">
+          <div class="world-card-head">
+            <span class="panel-label">BEKAS RAMAI</span>
+            <span class="world-meta">rec ≥ 30 · pemain sekarang ≤ 10% record</span>
+          </div>
+          <div id="watchBekas" class="watch-bekas-grid"></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ============ F6 CERITA ============ -->
+    <section id="tab-cerita" class="tab-panel" data-tab="cerita" hidden>
+      <section id="ceritaPanel" class="panel cerita-panel" aria-label="Cerita ISSG">
+        <div class="panel-head">
+          <div>
+            <span class="panel-label">CERITA ISSG · INDIKATOR BARU</span>
+            <h2>Fakta yang bikin server kelihatan hidup</h2>
+            <p id="ceritaContext" class="chart-context">Memuat data cerita…</p>
+          </div>
+          <span id="ceritaMeta" class="world-meta">—</span>
+        </div>
+        <div id="ceritaTabs" class="cerita-tabs" role="tablist" aria-label="Kategori cerita">
+          <button type="button" class="cerita-tab is-active" data-cerita-tab="cuaca" role="tab" aria-selected="true">CUACA ISSG</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="jam" role="tab" aria-selected="false">JAM KOTA</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="akta" role="tab" aria-selected="false">AKTA SERVER</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="mesin" role="tab" aria-selected="false">MESIN &amp; IDENTITAS</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="warga" role="tab" aria-selected="false">WARGA</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="kebiasaan" role="tab" aria-selected="false">KEBIASAAN</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="radar" role="tab" aria-selected="false">RADAR EVENT</button>
+          <button type="button" class="cerita-tab" data-cerita-tab="signals" role="tab" aria-selected="false">SIGNALS LAMA</button>
+        </div>
+        <div id="ceritaBody" class="cerita-body"><p class="world-empty">Memuat indikator…</p></div>
+        <div id="signalsPanel" class="signals-panel" hidden>
+          <div id="signalsBody" class="signals-body"><p class="world-empty">Memuat indikator…</p></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ============ F7 ARSIP ============ -->
+    <section id="tab-arsip" class="tab-panel" data-tab="arsip" hidden>
+      <section id="weeklyRecap" class="panel weekly-recap" aria-label="Rekap Mingguan"></section>
+      <section class="panel history-panel" id="historyPanel">
+        <div class="panel-head">
+          <div>
+            <span class="panel-label">ARSIP HARIAN</span>
+            <h2>Kabar SA-MP Indonesia</h2>
+            <p id="historyContext" class="chart-context">Rekaman harian ISSG: rata-rata 7 hari ini vs 7 hari sebelumnya.</p>
+          </div>
+        </div>
+        <p id="historyDisclaimer" class="history-disclaimer">Memuat arsip harian…</p>
+        <div class="history-grid">
+          <div class="history-card">
+            <span class="panel-label">RATA-RATA 7 HARI TERAKHIR</span>
+            <strong id="historyAvgNow" class="history-big">—</strong>
+            <span id="historyAvgNowSub" class="history-sub">—</span>
+          </div>
+          <div class="history-card">
+            <span class="panel-label">RATA-RATA 7 HARI SEBELUMNYA</span>
+            <strong id="historyAvgPrev" class="history-big">—</strong>
+            <span id="historyAvgPrevSub" class="history-sub">—</span>
+          </div>
+          <div class="history-card">
+            <span class="panel-label">PERUBAHAN</span>
+            <strong id="historyDelta" class="history-big history-delta-text">—</strong>
+            <span id="historyDeltaSub" class="history-sub">—</span>
+          </div>
+        </div>
+        <div class="history-trends">
+          <div class="history-trend-col">
+            <h3 class="history-h3">SERVER NAIK DAUN</h3>
+            <ol id="historyRising" class="history-list"><li class="history-empty">Memuat…</li></ol>
+          </div>
+          <div class="history-trend-col">
+            <h3 class="history-h3">SERVER MENYUSUT</h3>
+            <ol id="historyShrinking" class="history-list"><li class="history-empty">Memuat…</li></ol>
+          </div>
+        </div>
+        <div class="history-lookup">
+          <div class="history-lookup-head">
+            <h3 class="history-h3">SERVER LAMA LU APA KABAR?</h3>
+            <span class="history-sub">Cari nama server → lihat grafik hariannya.</span>
+          </div>
+          <div class="history-lookup-bar">
+            <input id="historyServerSearch" class="search-input" type="search" list="historyServerList" placeholder="ketik nama server, mis. Vice" autocomplete="off" spellcheck="false">
+            <datalist id="historyServerList"></datalist>
+            <button id="historyServerGo" type="button" class="action-button">Lihat</button>
+          </div>
+          <p id="historyServerResult" class="history-sub history-server-result">Belum ada server dipilih. Ketik nama server lalu tekan Lihat.</p>
+          <div class="history-chart-box is-empty">
+            <canvas id="historyServerChart" aria-label="Grafik harian server"></canvas>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="passportView" class="passport-view" hidden aria-label="Paspor Server"></section>
 
     <footer class="site-footer" aria-label="Developer credit">
       <span>Developed by</span>
@@ -533,12 +542,33 @@
     </footer>
   </div>
 
-  <script src="story.js?v=20261228_3"></script>
-  <script src="terminal.js?v=20261228_3"></script>
-  <script src="app.js?v=20261228_3"></script>
-  <script src="world.js?v=20261228_3"></script>
-  <script src="history.js?v=20261228_3"></script>
-  <script src="watch.js?v=20261228_3"></script>
-  <script src="signals.js?v=20261228_3"></script>
+  <div id="shareModal" class="share-modal" hidden role="dialog" aria-modal="true" aria-label="Kartu bagikan server">
+    <div class="share-modal-card">
+      <div class="share-modal-head">
+        <strong id="shareModalTitle">Kartu Bagikan</strong>
+        <button type="button" id="shareModalClose" class="action-button" aria-label="Tutup">Tutup</button>
+      </div>
+      <canvas id="shareCanvas" width="1080" height="1920"></canvas>
+      <div class="share-modal-actions">
+        <button type="button" class="action-button" data-share-format="story">Download PNG 1080×1920</button>
+        <button type="button" class="action-button" data-share-format="square">Download PNG 1080×1080</button>
+        <span id="shareModalNote" class="meta-note"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="story.js?v=20261228_4"></script>
+  <script src="server-code.js?v=20261228_4"></script>
+  <script src="terminal.js?v=20261228_4"></script>
+  <script src="app.js?v=20261228_4"></script>
+  <script src="world.js?v=20261228_4"></script>
+  <script src="history.js?v=20261228_4"></script>
+  <script src="watch.js?v=20261228_4"></script>
+  <script src="signals.js?v=20261228_4"></script>
+  <script src="cerita-model.js?v=20261228_4"></script>
+  <script src="cerita.js?v=20261228_4"></script>
+  <script src="passport.js?v=20261228_4"></script>
+  <script src="newswire.js?v=20261228_4"></script>
+  <script src="mine.js?v=20261228_4"></script>
 </body>
 </html>
