@@ -6,6 +6,7 @@ const CSV_HEADER =
 const RANGE_CONFIG = {
   "10m": { seconds: 10 * 60, source: "raw", step: 1 },
   "1h": { seconds: 60 * 60, source: "raw", step: 1 },
+  "2h": { seconds: 2 * 60 * 60, source: "raw", step: 1 },
   "6h": { seconds: 6 * 60 * 60, source: "agg5", step: 1 },
   "12h": { seconds: 12 * 60 * 60, source: "agg5", step: 2 },
   "24h": { seconds: 24 * 60 * 60, source: "agg5", step: 3 },
