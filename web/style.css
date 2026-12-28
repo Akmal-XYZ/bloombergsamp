@@ -846,3 +846,201 @@ tbody td {
     font-size: 1rem;
   }
 }
+
+
+/* ---------- Part 8: Kabar SA-MP Indonesia (arsip harian) ---------- */
+.history-panel {
+  margin-top: 16px;
+}
+
+.history-disclaimer {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border: 1px dashed rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+  color: #fcd34d;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  background: rgba(15, 23, 36, 0.55);
+  min-width: 0;
+}
+
+.history-big {
+  color: #f8fafc;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 1.6rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.history-big.up {
+  color: var(--up);
+}
+
+.history-big.down {
+  color: var(--down);
+}
+
+.history-big.neutral {
+  color: #f8fafc;
+}
+
+.history-big.history-delta-text {
+  font-size: 1.05rem;
+  line-height: 1.9;
+}
+
+.history-sub {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.history-trends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.history-trend-col {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  background: rgba(15, 23, 36, 0.4);
+}
+
+.history-h3 {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+}
+
+.history-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-trend-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: baseline;
+}
+
+.history-trend-name {
+  color: #f8fafc;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-trend-val {
+  font-weight: 700;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.history-trend-val.up {
+  color: var(--up);
+}
+
+.history-trend-val.down {
+  color: var(--down);
+}
+
+.history-trend-sub {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.history-empty {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.history-lookup {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 10px;
+  background: rgba(15, 23, 36, 0.4);
+}
+
+.history-lookup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.history-lookup-bar {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.history-lookup-bar .search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.history-server-result {
+  margin: 4px 0 8px;
+  color: #cbd5e1;
+}
+
+.history-chart-box {
+  position: relative;
+  height: 300px;
+}
+
+.history-chart-box.is-empty {
+  display: none;
+}
+
+.history-chart-box canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+@media (max-width: 760px) {
+  .history-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .history-trends {
+    grid-template-columns: 1fr;
+  }
+
+  .history-chart-box {
+    height: 240px;
+  }
+
+  .history-big {
+    font-size: 1.35rem;
+  }
+}

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_7">
-  <link rel="stylesheet" href="world.css?v=20261227_7">
-  <link rel="stylesheet" href="terminal.css?v=20261227_7">
+  <link rel="stylesheet" href="style.css?v=20261227_8">
+  <link rel="stylesheet" href="world.css?v=20261227_8">
+  <link rel="stylesheet" href="terminal.css?v=20261227_8">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -436,15 +436,73 @@
       </div>
     </section>
 
+    <section class="panel history-panel" id="historyPanel">
+      <div class="panel-head">
+        <div>
+          <span class="panel-label">ARSIP HARIAN</span>
+          <h2>Kabar SA-MP Indonesia</h2>
+          <p id="historyContext" class="chart-context">Rekaman harian ISSG: rata-rata 7 hari ini vs 7 hari sebelumnya.</p>
+        </div>
+      </div>
+
+      <p id="historyDisclaimer" class="history-disclaimer">Memuat arsip harian…</p>
+
+      <div class="history-grid">
+        <div class="history-card">
+          <span class="panel-label">RATA-RATA 7 HARI TERAKHIR</span>
+          <strong id="historyAvgNow" class="history-big">—</strong>
+          <span id="historyAvgNowSub" class="history-sub">—</span>
+        </div>
+        <div class="history-card">
+          <span class="panel-label">RATA-RATA 7 HARI SEBELUMNYA</span>
+          <strong id="historyAvgPrev" class="history-big">—</strong>
+          <span id="historyAvgPrevSub" class="history-sub">—</span>
+        </div>
+        <div class="history-card">
+          <span class="panel-label">PERUBAHAN</span>
+          <strong id="historyDelta" class="history-big history-delta-text">—</strong>
+          <span id="historyDeltaSub" class="history-sub">—</span>
+        </div>
+      </div>
+
+      <div class="history-trends">
+        <div class="history-trend-col">
+          <h3 class="history-h3">SERVER NAIK DAUN</h3>
+          <ol id="historyRising" class="history-list"><li class="history-empty">Memuat…</li></ol>
+        </div>
+        <div class="history-trend-col">
+          <h3 class="history-h3">SERVER MENYUSUT</h3>
+          <ol id="historyShrinking" class="history-list"><li class="history-empty">Memuat…</li></ol>
+        </div>
+      </div>
+
+      <div class="history-lookup">
+        <div class="history-lookup-head">
+          <h3 class="history-h3">SERVER LAMA LU APA KABAR?</h3>
+          <span class="history-sub">Cari nama server → lihat grafik hariannya.</span>
+        </div>
+        <div class="history-lookup-bar">
+          <input id="historyServerSearch" class="search-input" type="search" list="historyServerList" placeholder="ketik nama server, mis. Vice" autocomplete="off" spellcheck="false">
+          <datalist id="historyServerList"></datalist>
+          <button id="historyServerGo" type="button" class="action-button">Lihat</button>
+        </div>
+        <p id="historyServerResult" class="history-sub history-server-result">Belum ada server dipilih. Ketik nama server lalu tekan Lihat.</p>
+        <div class="history-chart-box is-empty">
+          <canvas id="historyServerChart" aria-label="Grafik harian server"></canvas>
+        </div>
+      </div>
+    </section>
+
     <footer class="site-footer" aria-label="Developer credit">
       <span>Developed by</span>
       <strong class="developer-name">akmalshellby</strong>
     </footer>
   </div>
 
-  <script src="story.js?v=20261227_7"></script>
-  <script src="terminal.js?v=20261227_7"></script>
-  <script src="app.js?v=20261227_7"></script>
-  <script src="world.js?v=20261227_7"></script>
+  <script src="story.js?v=20261227_8"></script>
+  <script src="terminal.js?v=20261227_8"></script>
+  <script src="app.js?v=20261227_8"></script>
+  <script src="world.js?v=20261227_8"></script>
+  <script src="history.js?v=20261227_8"></script>
 </body>
 </html>

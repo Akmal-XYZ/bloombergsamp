@@ -11,6 +11,7 @@
     { "handle": "filesystem" },
     { "src": "/api/data\\.csv", "dest": "/api/data.csv.js" },
     { "src": "/api/leaderboard", "dest": "/api/leaderboard.js" },
+    { "src": "/api/history", "dest": "/api/history.js" },
     { "src": "/api/cron/collect", "dest": "/api/cron/collect.js" },
     { "src": "/(?!api/)(.*)", "dest": "/web/$1" }
   ]
