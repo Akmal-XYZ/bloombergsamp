@@ -195,6 +195,10 @@
     prime_open: "Prime time",
     daily_wrap: "Rekap hari",
     data_gap: "Jeda data",
+    went_empty: "Kosong",
+    revived: "Hidup lagi",
+    fallen: "Bekas ramai",
+    abandoned: "Terbengkalai",
     // jenis peristiwa lama (tetap dikenali)
     lonjakan: "Lonjakan",
     jatuh: "Jatuh",
@@ -230,6 +234,10 @@
     prime_open: "tie",
     daily_wrap: "neutral",
     data_gap: "neutral",
+    went_empty: "down",
+    revived: "up",
+    fallen: "down",
+    abandoned: "down",
     // jenis lama
     lonjakan: "up",
     jatuh: "down",
@@ -255,6 +263,10 @@
     prime_open: "RECAP",
     daily_wrap: "RECAP",
     data_gap: "RECAP",
+    went_empty: "UPDATE",
+    revived: "UPDATE",
+    fallen: "FLASH",
+    abandoned: "RECAP",
   };
   const NEWS_MILESTONES = [100, 250, 500, 750, 1000];
   const NEWS_CONCENTRATION_STEPS = [40, 50, 60];
@@ -391,6 +403,25 @@
     prev.onlineList.forEach((entry) => serverMonthMax.set(entry.id, safeInt(entry.value)));
     const streaks = new Map();
     const dropRef = new Map();
+    // Radar terbengkalai: jejak kosong, revived, bekas ramai, terbengkalai.
+    const zeroSince = new Map();
+    const zeroPeak = new Map();
+    const zeroEmitted = new Set();
+    const emptySince = new Map();
+    const serverPeak = new Map();
+    const fallenSet = new Set();
+    const firstSeenTs = new Map();
+    const serverMaxSeen = new Map();
+    const abandonedSet = new Set();
+    prev.onlineList.forEach((entry) => {
+      const startValue = safeInt(entry.value);
+      serverPeak.set(entry.id, startValue);
+      firstSeenTs.set(entry.id, prev.timestamp);
+      serverMaxSeen.set(entry.id, startValue);
+      if (startValue === 0) {
+        emptySince.set(entry.id, prev.timestamp);
+      }
+    });
     let dayKey = getWibDayKey(prev.timestamp);
     let dayStats = { peak: prev.total, peakTs: prev.timestamp, min: prev.total };
 
@@ -444,6 +475,18 @@
         hidden.clear();
         streaks.clear();
         dropRef.clear();
+        zeroSince.clear();
+        zeroPeak.clear();
+        zeroEmitted.clear();
+        emptySince.clear();
+        fallenSet.clear();
+        cur.onlineList.forEach((entry) => {
+          const gapValue = safeInt(entry.value);
+          if (!firstSeenTs.has(entry.id)) firstSeenTs.set(entry.id, cur.timestamp);
+          serverPeak.set(entry.id, Math.max(serverPeak.get(entry.id) || 0, gapValue));
+          serverMaxSeen.set(entry.id, Math.max(serverMaxSeen.get(entry.id) || 0, gapValue));
+          if (gapValue === 0 && !emptySince.has(entry.id)) emptySince.set(entry.id, cur.timestamp);
+        });
         maxTotal = Math.max(maxTotal, cur.total);
         prev = cur;
         continue;
@@ -463,14 +506,87 @@
       cur.onlineList.forEach((entry) => {
         const before = prev.entries.get(entry.id);
         const beforeOnline = Boolean(before && before.online);
+        if (!firstSeenTs.has(entry.id)) firstSeenTs.set(entry.id, cur.timestamp);
+        if (!serverPeak.has(entry.id)) serverPeak.set(entry.id, 0);
+        if (!serverMaxSeen.has(entry.id)) serverMaxSeen.set(entry.id, 0);
         if (!beforeOnline) {
           streaks.delete(entry.id);
+          const freshValue = safeInt(entry.value);
+          serverMaxSeen.set(entry.id, Math.max(serverMaxSeen.get(entry.id) || 0, freshValue));
+          serverPeak.set(entry.id, Math.max(serverPeak.get(entry.id) || 0, freshValue));
           return;
         }
         const beforeValue = safeInt(before.value);
         const afterValue = safeInt(entry.value);
         const diff = afterValue - beforeValue;
         const name = nameFor(entry);
+
+        // went_empty: dari >=10 ke 0 dan bertahan >= 1 jam.
+        if (afterValue === 0 && beforeValue >= 10 && !zeroSince.has(entry.id)) {
+          zeroSince.set(entry.id, cur.timestamp);
+          zeroPeak.set(entry.id, Math.max(serverPeak.get(entry.id) || 0, beforeValue));
+          zeroEmitted.delete(entry.id);
+        }
+        if (afterValue === 0) {
+          if (
+            zeroSince.has(entry.id) &&
+            !zeroEmitted.has(entry.id) &&
+            cur.timestamp - zeroSince.get(entry.id) >= 3600
+          ) {
+            zeroEmitted.add(entry.id);
+            addEvent("went_empty", entry.id, cur.timestamp, {
+              s: name,
+              peak: fmtInt(zeroPeak.get(entry.id) || beforeValue),
+            });
+          }
+        } else {
+          zeroSince.delete(entry.id);
+          zeroPeak.delete(entry.id);
+          zeroEmitted.delete(entry.id);
+        }
+
+        // revived: kosong >= 24 jam lalu kembali >= 5 pemain.
+        if (afterValue === 0) {
+          if (!emptySince.has(entry.id)) emptySince.set(entry.id, cur.timestamp);
+        } else {
+          if (
+            afterValue >= 5 &&
+            emptySince.has(entry.id) &&
+            cur.timestamp - emptySince.get(entry.id) >= 24 * 3600
+          ) {
+            const emptyDuration = cur.timestamp - emptySince.get(entry.id);
+            addEvent("revived", entry.id, cur.timestamp, {
+              s: name,
+              now: fmtInt(afterValue),
+              hari: fmtInt(Math.max(1, Math.floor(emptyDuration / 86400))),
+            });
+          }
+          emptySince.delete(entry.id);
+        }
+
+        // fallen: masuk BEKAS RAMAI (rec >= 30 dan pemain sekarang <= 10% rec).
+        let externalRecord = 0;
+        if (opts.recordsById) {
+          externalRecord =
+            typeof opts.recordsById.get === "function"
+              ? opts.recordsById.get(entry.id) || 0
+              : opts.recordsById[entry.id] || 0;
+        }
+        const recNow = Math.max(serverPeak.get(entry.id) || 0, afterValue, safeInt(externalRecord));
+        serverPeak.set(entry.id, Math.max(serverPeak.get(entry.id) || 0, afterValue));
+        const isFallen = recNow >= 30 && afterValue <= recNow * 0.1;
+        if (isFallen) {
+          if (!fallenSet.has(entry.id)) {
+            fallenSet.add(entry.id);
+            addEvent("fallen", entry.id, cur.timestamp, {
+              s: name,
+              now: fmtInt(afterValue),
+              rec: fmtInt(recNow),
+            });
+          }
+        } else {
+          fallenSet.delete(entry.id);
+        }
 
         // Streak: langkah berurutan searah; selisih 0 memutus.
         let st = streaks.get(entry.id);
@@ -923,9 +1039,43 @@
     const worldPoints = snapshotData.map((slice) => ({ t: slice.timestamp, v: slice.total, cap: 0 }));
     const weekSnapshots =
       typeof state !== "undefined" && Array.isArray(state.weekSnapshots) ? state.weekSnapshots : [];
+    const recordsById = new Map();
+    let watchModel = null;
+    try {
+      if (typeof window !== "undefined" && window.SampWatch && typeof window.SampWatch.getModel === "function") {
+        watchModel = window.SampWatch.getModel();
+      }
+    } catch (error) {
+      watchModel = null;
+    }
+    if (watchModel && Array.isArray(watchModel.servers)) {
+      watchModel.servers.forEach((server) => {
+        if (server && server.id) recordsById.set(server.id, Number(server.rec) || 0);
+      });
+    }
     const events = buildWorldEvents(snapshotData, gapThreshold, serverNames, {
       yesterdaySnapshots: weekSnapshots,
+      recordsById,
     });
+    if (watchModel && snapshotData.length) {
+      const abandonedCount = Number(watchModel.counts && watchModel.counts.TERBENGKALAI) || 0;
+      if (abandonedCount > 0) {
+        const story = getStoryNewsEngine();
+        const latestTs = snapshotData[snapshotData.length - 1].timestamp;
+        const text =
+          (story && typeof story.renderNews === "function"
+            ? story.renderNews("abandoned", { n: fmtInt(abandonedCount) }, `abandoned|${abandonedCount}`)
+            : "") || `${fmtInt(abandonedCount)} server resmi terbengkalai minggu ini`;
+        events.push({
+          type: "abandoned",
+          serverId: null,
+          t: latestTs,
+          text,
+          level: getEventLevel("abandoned", story),
+          repeat: 1,
+        });
+      }
+    }
 
     let movers = { gainers: [], losers: [] };
     if (snapshotData.length >= 2) {
@@ -1305,6 +1455,27 @@
     }
   }
 
+  function updateMapEmptyBox() {
+    const box = byId("worldMapEmptyBox");
+    if (!box) {
+      return;
+    }
+    let count = 0;
+    try {
+      if (window.SampWatch && typeof window.SampWatch.getNearEmptyCount === "function") {
+        count = Number(window.SampWatch.getNearEmptyCount()) || 0;
+      }
+    } catch (error) {
+      count = 0;
+    }
+    box.textContent = `Server Kosong (${fmtInt(count)})`;
+    box.setAttribute(
+      "aria-label",
+      `Server Kosong: ${fmtInt(count)} server nyaris tanpa pemain. Buka Server Watch.`
+    );
+    box.classList.toggle("is-empty", count === 0);
+  }
+
   function renderMap(model, index) {
     const container = byId("worldMap");
     const meta = byId("worldMapMeta");
@@ -1312,6 +1483,7 @@
       return;
     }
     hideTip();
+    updateMapEmptyBox();
     if (!model || index < 0 || index >= model.snapshots.length) {
       showMapEmpty(container, "Belum ada data untuk dipetakan.");
       if (meta) meta.textContent = "—";
@@ -1552,10 +1724,24 @@
     const container = byId("worldEvents");
     const meta = byId("worldEventsMeta");
     const allEvents = model ? model.events || [] : [];
+    const activeTab = worldState.newsTab || "flash";
     const tabs = typeof document !== "undefined" ? document.querySelectorAll(".news-tab") : [];
     tabs.forEach((tab) => {
-      tab.classList.toggle("is-active", tab.dataset.newsTab === (worldState.newsTab || "flash"));
+      tab.classList.toggle("is-active", tab.dataset.newsTab === activeTab);
     });
+    const signalsPanel = byId("signalsPanel");
+    const filtersBox = typeof document !== "undefined" ? document.querySelector(".news-filters") : null;
+    const signalsMode = activeTab === "signals";
+    if (signalsPanel) signalsPanel.hidden = !signalsMode;
+    if (container) container.hidden = signalsMode;
+    if (filtersBox) filtersBox.hidden = signalsMode;
+    if (signalsMode) {
+      if (meta) meta.textContent = "9 indikator";
+      if (typeof window !== "undefined" && window.SampSignals && typeof window.SampSignals.render === "function") {
+        window.SampSignals.render();
+      }
+      return;
+    }
     populateNewsFilters(allEvents);
     const events = getNewsFilteredEvents(model);
     if (meta) {
@@ -1656,6 +1842,27 @@
     topNews.forEach((event) => {
       lines.push(`- [${event.level || "UPDATE"}] ${event.text} (${wibEventTime(event.t)} WIB)`);
     });
+    try {
+      const watchBrief =
+        typeof window !== "undefined" &&
+        window.SampWatch &&
+        typeof window.SampWatch.getBriefCounts === "function"
+          ? window.SampWatch.getBriefCounts(model.events)
+          : null;
+      if (watchBrief && Number(watchBrief.total) > 0) {
+        lines.push("");
+        lines.push("SERVER WATCH");
+        lines.push(
+          `- Server nyaris kosong: ${fmtInt(watchBrief.nearEmpty)} dari ${fmtInt(watchBrief.total)}`
+        );
+        lines.push(`- Slot menganggur: ${fmtInt(watchBrief.idleSlots)} slot`);
+        lines.push(
+          `- Revived: ${fmtInt(watchBrief.revived)} · Fallen: ${fmtInt(watchBrief.fallen)}`
+        );
+      }
+    } catch (error) {
+      // blok watch opsional kalau modul watch belum siap
+    }
     const url =
       typeof location !== "undefined" && location.origin && location.origin !== "null"
         ? `${location.origin}${location.pathname}`
@@ -1817,6 +2024,7 @@
     }
     const meta = byId("worldMapMeta");
     if (meta) meta.textContent = "—";
+    updateMapEmptyBox();
     renderEvents(null);
     renderBalance(null, -1);
   }
@@ -2146,6 +2354,15 @@
       });
     }
 
+    const emptyBox = byId("worldMapEmptyBox");
+    if (emptyBox) {
+      emptyBox.addEventListener("click", () => {
+        if (window.SampTerminal && typeof window.SampTerminal.setActiveCommand === "function") {
+          window.SampTerminal.setActiveCommand("watch");
+        }
+      });
+    }
+
     const map = byId("worldMap");
     if (map) {
       map.addEventListener("pointermove", (event) => {
@@ -2295,6 +2512,7 @@
       formatGapDuration,
       buildBriefText,
       getNewsFilteredEvents,
+      updateMapEmptyBox,
     },
   };
 

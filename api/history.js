@@ -63,6 +63,8 @@ module.exports = async (req, res) => {
       });
     });
 
+    const recentDates = dates.slice(-7);
+    const recentDateSet = new Set(recentDates);
     const catalogByKey = new Map();
     const serverList = [];
     Object.keys(serversValue).forEach((key) => {
@@ -88,6 +90,7 @@ module.exports = async (req, res) => {
         recordTs: Number(value.recordTs) || 0,
         names: normalizeNames(value.names, hostname, firstSeenTs),
         dailyCount: (serverDailyByKey.get(key) || []).length,
+        daily7: (serverDailyByKey.get(key) || []).filter((item) => recentDateSet.has(item.date)),
       };
       catalogByKey.set(key, entry);
       serverList.push(entry);

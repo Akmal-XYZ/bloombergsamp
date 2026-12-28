@@ -4,7 +4,7 @@
   "use strict";
 
   const PIN_STORAGE_KEY = "samp.pinnedServers";
-  const COMMAND_KEYS = ["issg", "server", "news", "vs"];
+  const COMMAND_KEYS = ["issg", "server", "news", "vs", "watch"];
   const terminalState = {
     activeCommand: "issg",
     codeSignature: "",
@@ -537,7 +537,7 @@
     el.innerHTML = [totalCell, yCell, breadthCell, top3Cell, giniCell, occCell, peakCell, churnCell].join("");
   }
 
-  // ---------- Command bar (F1-F4 / tombol 1-4 + cari kode server) ----------
+  // ---------- Command bar (F1-F5 / tombol 1-5 + cari kode server) ----------
 
   function updateCommandTabs() {
     if (typeof document === "undefined") {
@@ -570,6 +570,8 @@
       target = document.querySelector(".world-events-card");
     } else if (key === "vs") {
       target = document.querySelector(".compare-panel");
+    } else if (key === "watch") {
+      target = byId("serverWatchPanel");
     }
     if (target && typeof target.scrollIntoView === "function") {
       try {
@@ -719,6 +721,15 @@
       const target = event.target;
       const tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
       if (tag === "input" || tag === "textarea" || tag === "select" || (target && target.isContentEditable)) {
+        return;
+      }
+      const fnMatch = /^F([1-9])$/.exec(String(event.key || ""));
+      if (fnMatch) {
+        const fnIndex = Number(fnMatch[1]) - 1;
+        if (fnIndex >= 0 && fnIndex < COMMAND_KEYS.length) {
+          event.preventDefault();
+          setActiveCommand(COMMAND_KEYS[fnIndex]);
+        }
         return;
       }
       const index = Number(event.key) - 1;

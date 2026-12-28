@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_8">
-  <link rel="stylesheet" href="world.css?v=20261227_8">
-  <link rel="stylesheet" href="terminal.css?v=20261227_8">
+  <link rel="stylesheet" href="style.css?v=20261228_1">
+  <link rel="stylesheet" href="world.css?v=20261228_1">
+  <link rel="stylesheet" href="terminal.css?v=20261228_1">
+  <link rel="stylesheet" href="radar.css?v=20261228_1">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -98,6 +99,7 @@
       <button type="button" class="command-tab" data-command="server" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F2</span> SERVER</button>
       <button type="button" class="command-tab" data-command="news" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F3</span> NEWS</button>
       <button type="button" class="command-tab" data-command="vs" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F4</span> VS</button>
+      <button type="button" class="command-tab" data-command="watch" role="tab" aria-selected="false" tabindex="-1"><span class="command-key">F5</span> WATCH</button>
     </div>
     <div class="command-search">
       <span class="command-search-label" aria-hidden="true">CARI</span>
@@ -143,6 +145,7 @@
           <div><span class="status-label">LAST UPDATE</span><strong id="worldLastSignal">â€”</strong></div>
         </div>
       </div>
+      <div id="watchSummary" class="watch-summary" role="button" tabindex="0" aria-label="Ringkasan Server Watch — buka panel F5"></div>
       <div class="world-main-grid">
         <div class="world-map-card">
           <div class="world-card-head">
@@ -150,6 +153,7 @@
             <span id="worldMapMeta" class="world-meta">â€”</span>
           </div>
           <div id="worldMap" class="world-map" role="img" aria-label="Peta pasar server ISSG"></div>
+          <button type="button" id="worldMapEmptyBox" class="world-map-empty-box" aria-label="Server Kosong — buka Server Watch">Server Kosong (0)</button>
           <div id="worldMapTip" class="world-map-tip" hidden></div>
         </div>
         <aside class="world-events-card">
@@ -162,6 +166,7 @@
               <button type="button" class="news-tab is-active" data-news-tab="flash">FLASH</button>
               <button type="button" class="news-tab" data-news-tab="all">ALL</button>
               <button type="button" class="news-tab" data-news-tab="pinned">&#9733; SERVER SAYA</button>
+              <button type="button" class="news-tab news-tab-signals" data-news-tab="signals">SIGNALS</button>
             </div>
             <div class="news-filters">
               <select id="newsTypeFilter" class="news-filter" aria-label="Filter jenis berita">
@@ -175,6 +180,9 @@
             </div>
           </div>
           <div id="worldEvents" class="world-events"></div>
+          <div id="signalsPanel" class="signals-panel" hidden>
+            <div id="signalsBody" class="signals-body"><p class="world-empty">Memuat indikator…</p></div>
+          </div>
         </aside>
       </div>
       <div class="world-time world-extra" id="worldTime">
@@ -214,6 +222,32 @@
           <div id="worldHeatmap" class="world-heatmap"></div>
           <p id="worldRhythmSummary" class="world-rhythm-summary"></p>
         </div>
+      </div>
+    </section>
+
+    <section id="serverWatchPanel" class="panel watch-panel" aria-label="Server Watch — radar server terbengkalai">
+      <div class="panel-head">
+        <div>
+          <span class="panel-label">SERVER WATCH · F5</span>
+          <h2>Radar Server Terbengkalai</h2>
+          <p id="watchHeadline" class="chart-context">Memuat radar server…</p>
+        </div>
+        <span id="watchMeta" class="world-meta">—</span>
+      </div>
+      <div id="watchBig" class="watch-big-grid">
+        <p class="world-empty">Memuat data leaderboard…</p>
+      </div>
+      <div id="watchComposition" class="watch-composition"></div>
+      <div id="watchFilters" class="watch-filters" role="group" aria-label="Filter kelas server"></div>
+      <div id="watchTableWrap" class="watch-table-wrap">
+        <p class="world-empty">Menunggu data leaderboard…</p>
+      </div>
+      <div class="watch-bekas-block">
+        <div class="world-card-head">
+          <span class="panel-label">BEKAS RAMAI</span>
+          <span class="world-meta">rec ≥ 30 · pemain sekarang ≤ 10% record</span>
+        </div>
+        <div id="watchBekas" class="watch-bekas-grid"></div>
       </div>
     </section>
 
@@ -499,10 +533,12 @@
     </footer>
   </div>
 
-  <script src="story.js?v=20261227_8"></script>
-  <script src="terminal.js?v=20261227_8"></script>
-  <script src="app.js?v=20261227_8"></script>
-  <script src="world.js?v=20261227_8"></script>
-  <script src="history.js?v=20261227_8"></script>
+  <script src="story.js?v=20261228_1"></script>
+  <script src="terminal.js?v=20261228_1"></script>
+  <script src="app.js?v=20261228_1"></script>
+  <script src="world.js?v=20261228_1"></script>
+  <script src="history.js?v=20261228_1"></script>
+  <script src="watch.js?v=20261228_1"></script>
+  <script src="signals.js?v=20261228_1"></script>
 </body>
 </html>

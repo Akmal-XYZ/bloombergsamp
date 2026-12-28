@@ -586,10 +586,11 @@ canvas.row-spark {
     white-space: normal;
   }
 
-  /* Panel jadi tab di HP: F1 ISSG | F2 SERVER | F3 NEWS | F4 VS */
+  /* Panel jadi tab di HP: F1 ISSG | F2 SERVER | F3 NEWS | F4 VS | F5 WATCH */
   body[data-command="issg"] .chart-panel,
   body[data-command="issg"] .table-panel,
-  body[data-command="issg"] .compare-panel {
+  body[data-command="issg"] .compare-panel,
+  body[data-command="issg"] .watch-panel {
     display: none !important;
   }
 
@@ -597,7 +598,8 @@ canvas.row-spark {
   body[data-command="server"] .overview-grid,
   body[data-command="server"] .insights-panel,
   body[data-command="server"] .compare-panel,
-  body[data-command="server"] .history-panel {
+  body[data-command="server"] .history-panel,
+  body[data-command="server"] .watch-panel {
     display: none !important;
   }
 
@@ -606,7 +608,8 @@ canvas.row-spark {
   body[data-command="news"] .insights-panel,
   body[data-command="news"] .table-panel,
   body[data-command="news"] .compare-panel,
-  body[data-command="news"] .history-panel {
+  body[data-command="news"] .history-panel,
+  body[data-command="news"] .watch-panel {
     display: none !important;
   }
 
@@ -627,7 +630,22 @@ canvas.row-spark {
   body[data-command="vs"] .chart-panel,
   body[data-command="vs"] .insights-panel,
   body[data-command="vs"] .table-panel,
-  body[data-command="vs"] .history-panel {
+  body[data-command="vs"] .history-panel,
+  body[data-command="vs"] .watch-panel {
     display: none !important;
+  }
+
+  body[data-command="watch"] #worldPanel,
+  body[data-command="watch"] .overview-grid,
+  body[data-command="watch"] .chart-panel,
+  body[data-command="watch"] .insights-panel,
+  body[data-command="watch"] .table-panel,
+  body[data-command="watch"] .compare-panel,
+  body[data-command="watch"] .history-panel {
+    display: none !important;
+  }
+
+  body[data-command="watch"] .watch-panel {
+    display: block !important;
   }
 }

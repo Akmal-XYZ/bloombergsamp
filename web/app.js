@@ -5980,6 +5980,9 @@ function renderAll() {
   renderInsights();
   renderCompare();
   updateDeltaHeader();
+  if (typeof window !== "undefined" && window.SampWatch && typeof window.SampWatch.update === "function") {
+    window.SampWatch.update(state.remoteLeaderboard || null);
+  }
   if (typeof window !== "undefined" && window.SampWorld && typeof window.SampWorld.render === "function") {
     window.SampWorld.render();
   }

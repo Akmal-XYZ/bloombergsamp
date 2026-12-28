@@ -397,4 +397,46 @@ function wib(hour, minute, secondBase) {
   ok(first.length > 0, "ada berita");
 }
 
+// 12. Radar terbengkalai: went_empty, revived, fallen (level & teks).
+{
+  const names = { "1.1.1.1:7777": "Alpha" };
+  // went_empty: dari 50 ke 0, bertahan >= 1 jam.
+  const emptyFrames = [{ ts: wib(8, 0), servers: { "1.1.1.1:7777": { value: 50, cap: 200 } } }];
+  for (let i = 1; i <= 7; i += 1) {
+    emptyFrames.push({ ts: wib(8, i * 10), servers: { "1.1.1.1:7777": { value: 0, cap: 200 } } });
+  }
+  const emptyEvents = runEvents(emptyFrames, { names, gapThreshold: 1800 });
+  const wentEmpty = emptyEvents.find((e) => e.type === "went_empty");
+  ok(Boolean(wentEmpty), "went_empty terpicu");
+  ok(wentEmpty.level === "UPDATE", "went_empty level UPDATE");
+  ok(wentEmpty.text === "Alpha kosong setelah sempat 50", "went_empty teks: " + wentEmpty.text);
+
+  // revived: kosong >= 24 jam lalu >= 5 pemain.
+  const revivedFrames = [
+    { ts: wib(9, 0), servers: { "1.1.1.1:7777": { value: 0, cap: 200 } } },
+    { ts: wib(9, 0) + 86400 + 600, servers: { "1.1.1.1:7777": { value: 8, cap: 200 } } },
+  ];
+  const revivedEvents = runEvents(revivedFrames, { names, gapThreshold: 100000 });
+  const revived = revivedEvents.find((e) => e.type === "revived");
+  ok(Boolean(revived), "revived terpicu");
+  ok(revived.level === "UPDATE", "revived level UPDATE");
+  ok(/^Alpha hidup lagi: 8 pemain setelah 1 hari$/.test(revived.text), "revived teks: " + revived.text);
+
+  // fallen: masuk BEKAS RAMAI (rec >= 30, now <= 10% rec) -> FLASH.
+  const fallenFrames = [
+    { ts: wib(10, 0), servers: { "1.1.1.1:7777": { value: 50, cap: 200 } } },
+    { ts: wib(10, 10), servers: { "1.1.1.1:7777": { value: 4, cap: 200 } } },
+  ];
+  const fallenEvents = runEvents(fallenFrames, { names });
+  const fallen = fallenEvents.find((e) => e.type === "fallen");
+  ok(Boolean(fallen), "fallen terpicu");
+  ok(fallen.level === "FLASH", "fallen level FLASH");
+  ok(/^Alpha tinggal 4 dari record \d+$/.test(fallen.text), "fallen teks: " + fallen.text);
+
+  // abandoned: level RECAP + teks.
+  const story = sandbox.SampStory;
+  ok(story.NEWS.abandoned.level === "RECAP", "abandoned level RECAP");
+  ok(story.renderNews("abandoned", { n: "3" }, "abandoned|3") === "3 server resmi terbengkalai minggu ini", "abandoned teks");
+}
+
 console.log(`OK test_newswire: ${checks} cek lulus`);
