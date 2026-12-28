@@ -290,6 +290,7 @@ function oneServer(rowOverrides, options) {
   // Survival server baru: butuh arsip; server lama (sudah punya daily7 sebelum firstSeenTs) tidak dihitung baru.
   const archive = {
     success: true,
+    archive: { days: 5 },
     servers: [
       { id: "1.1.1.1:7777", hostname: "Baru Hidup", firstSeenTs: NOW - 2 * 86400, daily7: [{ date: "2026-12-26", avg: 4, peak: 9, samples: 60 }] },
       { id: "2.2.2.2:7777", hostname: "Baru Mati", firstSeenTs: NOW - 3 * 86400, daily7: [{ date: "2026-12-25", avg: 0, peak: 0, samples: 60 }] },

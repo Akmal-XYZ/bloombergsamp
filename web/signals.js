@@ -409,6 +409,10 @@
     if (!archivePayload || !Array.isArray(archivePayload.servers)) {
       return { status: "kurang", reason: "Butuh arsip /api/history; arsip belum tersedia." };
     }
+    // Hari pertama arsip: semua server baru tercatat hari ini, belum bisa dinilai.
+    if (safeNum(archivePayload.archive && archivePayload.archive.days, 0) < 1) {
+      return { status: "kurang", reason: "Arsip harian baru mulai; butuh minimal 1 hari data sebelum server baru bisa dinilai." };
+    }
     const now = safeNum(nowSeconds, Math.floor(Date.now() / 1000));
     const start = now - 7 * DAY;
     const end = now - HOUR;
