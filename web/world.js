@@ -2271,6 +2271,7 @@
   const rootObject = typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : {};
   rootObject.SampWorld = {
     render,
+    copyTextToClipboard,
     refreshEvents: () => renderEvents(worldState.model),
     selectServer: selectMapServer,
     refreshHeatmap: loadHeatmap,

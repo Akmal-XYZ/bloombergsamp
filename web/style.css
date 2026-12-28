@@ -574,8 +574,13 @@ tbody td {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
-  .compare-stats > .compare-head:first-child {
+  .compare-stats > .compare-head-empty {
     display: none;
+  }
+
+  .compare-head {
+    font-size: 0.72rem;
+    line-height: 1.35;
   }
 
   .compare-stats > .compare-label {
@@ -742,4 +747,102 @@ tbody td {
 .insight-card-head .status-label {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+
+/* ---------- Part 7: Compare duel ---------- */
+.compare-verdict {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.1), rgba(15, 23, 36, 0.45));
+}
+
+.compare-verdict-body {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.compare-verdict-text {
+  color: #f8fafc;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.compare-verdict-note {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.compare-verdict-score {
+  color: var(--accent);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 1.1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.compare-win {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 0.78em;
+}
+
+.compare-value.tie {
+  color: var(--accent);
+}
+
+.compare-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.compare-copy-btn.is-copied {
+  border-color: var(--up);
+  color: var(--up);
+}
+
+.compare-chart-box {
+  position: relative;
+  height: 380px;
+  margin-top: 8px;
+}
+
+.compare-chart-box canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+@media (max-width: 760px) {
+  .compare-chart-box {
+    height: 320px;
+  }
+
+  .compare-verdict {
+    padding: 10px;
+  }
+
+  .compare-verdict-text {
+    font-size: 0.95rem;
+  }
+
+  .compare-verdict-score {
+    font-size: 1rem;
+  }
+
+  .compare-value {
+    font-size: 1rem;
+  }
 }

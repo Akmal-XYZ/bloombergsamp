@@ -956,6 +956,8 @@ const state = {
   remoteLeaderboard: null,
   autoRefreshTick: 0,
   chart: null,
+  compareChart: null,
+  compareLastCopy: null,
   weekRows: [],
   weekSnapshots: [],
   weekFetchedAt: 0,
@@ -1019,6 +1021,8 @@ const elements = {
   compareSelectA: document.getElementById("compareSelectA"),
   compareSelectB: document.getElementById("compareSelectB"),
   compareStats: document.getElementById("compareStats"),
+  compareCopyButton: document.getElementById("compareCopyButton"),
+  compareChart: document.getElementById("compareChart"),
 };
 
 function setupUiMode() {
@@ -2158,6 +2162,488 @@ function getCompareTone(aValue, bValue, higherIsBetter) {
   return { a: aWins ? "up" : "down", b: aWins ? "down" : "up" };
 }
 
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function truncateCompareName(name, maxLength = 28) {
+  const text = String(name || "");
+  if (text.length <= maxLength) {
+    return text;
+  }
+  return `${text.slice(0, maxLength - 1)}…`;
+}
+
+function buildCompareExtras(server, model, latestTimestamp) {
+  const latest = server?.latest || {};
+  const nowPlayers = Math.max(0, Number(latest.onlinePlayers) || 0);
+  const maxPlayers = Math.max(0, Number(latest.maxplayers) || 0);
+  const occupancyPct = maxPlayers > 0 ? (nowPlayers / maxPlayers) * 100 : null;
+
+  const totalPlayers = state.servers.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.latest?.onlinePlayers) || 0),
+    0
+  );
+  const sharePct = totalPlayers > 0 ? (nowPlayers / totalPlayers) * 100 : null;
+
+  const ranked = state.servers.slice().sort((left, right) => {
+    const diff =
+      Math.max(0, Number(right.latest?.onlinePlayers) || 0) -
+      Math.max(0, Number(left.latest?.onlinePlayers) || 0);
+    if (diff !== 0) {
+      return diff;
+    }
+    return String(left.id).localeCompare(String(right.id));
+  });
+  const rankIndex = ranked.findIndex((item) => item.id === server.id);
+  const rank = rankIndex >= 0 ? rankIndex + 1 : null;
+
+  const record = getMonthlyRecordForServer(server.id);
+  const rawDeltaPct = model?.raw ? model.raw.deltaPct : null;
+  const changePct =
+    rawDeltaPct !== null && rawDeltaPct !== undefined && Number.isFinite(Number(rawDeltaPct))
+      ? Number(rawDeltaPct)
+      : null;
+
+  const entriesInRange = filterEntriesByLastDays(server.entries || [], latestTimestamp, 30);
+  const populationEntries = getPopulationEntries(entriesInRange).entries;
+  const points = populationEntries
+    .map((entry) => ({
+      t: Number(entry.timestamp),
+      v: Math.max(0, Number(entry.onlinePlayers) || 0),
+    }))
+    .filter((point) => Number.isFinite(point.t) && Number.isFinite(point.v));
+
+  const hourBuckets = new Map();
+  points.forEach((point) => {
+    const hour = Number(getDateParts(point.t).hour);
+    if (!Number.isFinite(hour)) {
+      return;
+    }
+    const bucket = hourBuckets.get(hour) || { sum: 0, count: 0 };
+    bucket.sum += point.v;
+    bucket.count += 1;
+    hourBuckets.set(hour, bucket);
+  });
+  let busiest = null;
+  hourBuckets.forEach((bucket, hour) => {
+    if (!bucket.count) {
+      return;
+    }
+    const avg = bucket.sum / bucket.count;
+    if (!busiest || avg > busiest.avg) {
+      busiest = { hour, avg, count: bucket.count };
+    }
+  });
+
+  let volatility = null;
+  if (points.length >= 2) {
+    const mean = points.reduce((sum, point) => sum + point.v, 0) / points.length;
+    const variance =
+      points.reduce((sum, point) => sum + (point.v - mean) * (point.v - mean), 0) / points.length;
+    volatility = Math.sqrt(variance);
+  }
+
+  return {
+    nowPlayers,
+    maxPlayers,
+    occupancyPct,
+    sharePct,
+    rank,
+    rankTotal: ranked.length,
+    record,
+    changePct,
+    busiest,
+    volatility,
+    points,
+  };
+}
+
+function buildCompareRows(modelA, modelB, extraA, extraB) {
+  const rows = [];
+  const addRow = (row) => {
+    const aNum = Number.isFinite(row.aNum) ? Number(row.aNum) : null;
+    const bNum = Number.isFinite(row.bNum) ? Number(row.bNum) : null;
+    let winner = null;
+    let decided = false;
+    let tie = false;
+    if (aNum !== null && bNum !== null) {
+      decided = true;
+      if (Math.abs(aNum - bNum) < 1e-9) {
+        tie = true;
+      } else {
+        const aBetter = row.higherIsBetter ? aNum > bNum : aNum < bNum;
+        winner = aBetter ? "a" : "b";
+      }
+    }
+    rows.push({
+      key: row.key,
+      label: row.label,
+      aText: row.aText,
+      bText: row.bText,
+      aNum,
+      bNum,
+      higherIsBetter: row.higherIsBetter !== false,
+      counted: row.counted !== false,
+      winner,
+      decided,
+      tie,
+    });
+  };
+
+  const pctText = (value) => (value === null || value === undefined ? "N/A" : `${fmtDec1(value)}%`);
+
+  addRow({
+    key: "now",
+    label: "Pemain sekarang",
+    aNum: extraA.nowPlayers,
+    bNum: extraB.nowPlayers,
+    higherIsBetter: true,
+    aText: formatNumber(extraA.nowPlayers),
+    bText: formatNumber(extraB.nowPlayers),
+  });
+
+  addRow({
+    key: "changePct",
+    label: "Perubahan %",
+    aNum: extraA.changePct,
+    bNum: extraB.changePct,
+    higherIsBetter: true,
+    aText: extraA.changePct === null ? "N/A" : fmtSignedPct(extraA.changePct),
+    bText: extraB.changePct === null ? "N/A" : fmtSignedPct(extraB.changePct),
+  });
+
+  addRow({
+    key: "share",
+    label: "Market share",
+    aNum: extraA.sharePct,
+    bNum: extraB.sharePct,
+    higherIsBetter: true,
+    aText: pctText(extraA.sharePct),
+    bText: pctText(extraB.sharePct),
+  });
+
+  addRow({
+    key: "rank",
+    label: "Rank",
+    aNum: extraA.rank,
+    bNum: extraB.rank,
+    higherIsBetter: false,
+    aText: extraA.rank === null ? "N/A" : `#${extraA.rank} / ${extraA.rankTotal}`,
+    bText: extraB.rank === null ? "N/A" : `#${extraB.rank} / ${extraB.rankTotal}`,
+  });
+
+  addRow({
+    key: "record",
+    label: "Record bulan",
+    aNum: extraA.record,
+    bNum: extraB.record,
+    higherIsBetter: true,
+    aText: extraA.record === null ? "N/A" : formatNumber(extraA.record),
+    bText: extraB.record === null ? "N/A" : formatNumber(extraB.record),
+  });
+
+  addRow({
+    key: "occupancy",
+    label: "% slot terisi",
+    aNum: extraA.occupancyPct,
+    bNum: extraB.occupancyPct,
+    higherIsBetter: true,
+    aText: pctText(extraA.occupancyPct),
+    bText: pctText(extraB.occupancyPct),
+  });
+
+  const busiestText = (busiest) => {
+    if (!busiest) {
+      return "N/A";
+    }
+    const start = pad2(busiest.hour);
+    const end = pad2((busiest.hour + 1) % 24);
+    return `${start}.00–${end}.00 WIB · avg ${fmtInt(Math.round(busiest.avg))}`;
+  };
+
+  addRow({
+    key: "busiest",
+    label: "Jam ramai",
+    aNum: extraA.busiest ? extraA.busiest.avg : null,
+    bNum: extraB.busiest ? extraB.busiest.avg : null,
+    higherIsBetter: true,
+    aText: busiestText(extraA.busiest),
+    bText: busiestText(extraB.busiest),
+  });
+
+  addRow({
+    key: "volatility",
+    label: "Volatilitas (simpangan baku)",
+    aNum: extraA.volatility,
+    bNum: extraB.volatility,
+    higherIsBetter: false,
+    aText: extraA.volatility === null ? "N/A" : formatCompareValue(extraA.volatility, { decimals: 2 }),
+    bText: extraB.volatility === null ? "N/A" : formatCompareValue(extraB.volatility, { decimals: 2 }),
+  });
+
+  const isShortSpan = !modelA.fullDay || !modelB.fullDay;
+  const speedA = modelA.fullDay ? modelA.metrics.speedPerDay : modelA.metrics.spanChange;
+  const speedB = modelB.fullDay ? modelB.metrics.speedPerDay : modelB.metrics.spanChange;
+  addRow({
+    key: "speedPerDay",
+    label: "Kecepatan naik (per hari)",
+    aNum: speedA,
+    bNum: speedB,
+    higherIsBetter: true,
+    aText: modelA.fullDay
+      ? formatCompareValue(modelA.metrics.speedPerDay, { decimals: 2 })
+      : modelA.metrics.spanChangeLabel || "Data belum cukup",
+    bText: modelB.fullDay
+      ? formatCompareValue(modelB.metrics.speedPerDay, { decimals: 2 })
+      : modelB.metrics.spanChangeLabel || "Data belum cukup",
+  });
+  rows[rows.length - 1].shortSpan = isShortSpan;
+
+  [
+    { key: "avg", label: "Rata-rata player", decimals: 0, higherIsBetter: true },
+    { key: "peak", label: "Tertinggi (peak)", decimals: 0, higherIsBetter: true },
+    { key: "floor", label: "Terendah (floor)", decimals: 0, higherIsBetter: true },
+    { key: "stability", label: "Stabilitas (naik-turun %, gap-aware)", decimals: 2, higherIsBetter: false },
+  ].forEach((row) => {
+    addRow({
+      key: row.key,
+      label: row.label,
+      aNum: modelA.metrics[row.key],
+      bNum: modelB.metrics[row.key],
+      higherIsBetter: row.higherIsBetter,
+      aText: formatCompareValue(modelA.metrics[row.key], { decimals: row.decimals }),
+      bText: formatCompareValue(modelB.metrics[row.key], { decimals: row.decimals }),
+    });
+  });
+
+  addRow({
+    key: "maxplayers",
+    label: "Max player (capacity)",
+    aNum: modelA.metrics.maxplayers,
+    bNum: modelB.metrics.maxplayers,
+    higherIsBetter: true,
+    counted: false,
+    aText: formatCompareValue(modelA.metrics.maxplayers, { decimals: 0 }),
+    bText: formatCompareValue(modelB.metrics.maxplayers, { decimals: 0 }),
+  });
+
+  return rows;
+}
+
+function buildCompareVerdict(serverA, serverB, modelA, modelB, extraA, extraB, rows) {
+  const nameA = getServerDisplayName(serverA);
+  const nameB = getServerDisplayName(serverB);
+  const shortA = truncateCompareName(nameA);
+  const shortB = truncateCompareName(nameB);
+
+  const scoredRows = rows.filter((row) => row.counted && row.decided);
+  const winsA = scoredRows.filter((row) => row.winner === "a").length;
+  const winsB = scoredRows.filter((row) => row.winner === "b").length;
+  const total = scoredRows.length;
+
+  const nowA = extraA.nowPlayers;
+  const nowB = extraB.nowPlayers;
+  const maxNow = Math.max(nowA, nowB);
+  const minNow = Math.min(nowA, nowB);
+  const diff = Math.abs(nowA - nowB);
+  const smallIsA = nowA <= nowB;
+  const small = smallIsA ? shortA : shortB;
+  const big = smallIsA ? shortB : shortA;
+  const smallExtra = smallIsA ? extraA : extraB;
+  const bigExtra = smallIsA ? extraB : extraA;
+  const ratio = minNow > 0 ? maxNow / minNow : null;
+
+  const rowWinnerIsSmall = (key) => {
+    const row = rows.find((item) => item.key === key);
+    if (!row || !row.winner) {
+      return false;
+    }
+    return smallIsA ? row.winner === "a" : row.winner === "b";
+  };
+
+  const fmtPctSignedValue = (value) => {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+      return "0,0";
+    }
+    const n = Number(value);
+    return `${n > 0 ? "+" : ""}${fmtDec1(n)}`;
+  };
+
+  const changeA = extraA.changePct;
+  const changeB = extraB.changePct;
+  const bothDown =
+    changeA !== null && changeB !== null && changeA < 0 && changeB < 0;
+  const less = bothDown ? (changeA >= changeB ? shortA : shortB) : shortA;
+  const hours = Math.max(
+    1,
+    Math.round(Math.max(Number(modelA.spanHours) || 0, Number(modelB.spanHours) || 0))
+  );
+
+  const facts = {
+    dataThin: !modelA.fullDay || !modelB.fullDay,
+    winsA,
+    winsB,
+    sizeGap: ratio === null ? 0 : ratio,
+    smallWinsStability: rowWinnerIsSmall("volatility") || rowWinnerIsSmall("stability"),
+    smallWinsGrowth: rowWinnerIsSmall("changePct") || rowWinnerIsSmall("speedPerDay"),
+    closeRace: maxNow > 0 && diff <= maxNow * 0.05,
+    bothDown,
+  };
+
+  const data = {
+    a: shortA,
+    b: shortB,
+    winsA,
+    winsB,
+    total,
+    hours,
+    ratio: ratio === null ? "0,0" : fmtDec1(ratio),
+    small,
+    big,
+    smallPct: fmtPctSignedValue(smallExtra.changePct),
+    bigPct: fmtPctSignedValue(bigExtra.changePct),
+    diff: fmtInt(diff),
+    less,
+  };
+
+  const seed = `${serverA.id}|${serverB.id}|${state.selectedRange}|${total}`;
+  let verdict = null;
+  if (typeof window !== "undefined" && window.SampStory && typeof window.SampStory.renderVs === "function") {
+    verdict = window.SampStory.renderVs(facts, data, seed);
+  }
+  if (!verdict) {
+    verdict = `${shortA} menang ${winsA} kategori, ${shortB} menang ${winsB}.`;
+  }
+
+  return { verdict, winsA, winsB, total, nameA, nameB, shortA, shortB };
+}
+
+function buildCompareDuelText(verdictInfo, rows, latestTimestamp) {
+  const lines = [];
+  lines.push(`HASIL DUEL ISSG — ${verdictInfo.nameA} vs ${verdictInfo.nameB}`);
+  lines.push(verdictInfo.verdict);
+  lines.push(`Skor: A ${verdictInfo.winsA} - ${verdictInfo.winsB} B (Max player tidak dihitung)`);
+  lines.push("");
+  rows.forEach((row) => {
+    const markA = row.winner === "a" ? " ✓" : row.tie ? " =" : "";
+    const markB = row.winner === "b" ? " ✓" : row.tie ? " =" : "";
+    lines.push(`${row.label}: A ${row.aText}${markA} | B ${row.bText}${markB}`);
+  });
+  lines.push("");
+  lines.push(`Data per ${formatSnapshotTimestamp(latestTimestamp)} · ISSG Terminal`);
+  return lines.join("\n");
+}
+
+function drawCompareChart(extraA, extraB, serverA, serverB) {
+  const canvas = document.getElementById("compareChart");
+  if (!canvas) {
+    return;
+  }
+  if (state.compareChart) {
+    state.compareChart.destroy();
+    state.compareChart = null;
+  }
+  if (!window.Chart) {
+    return;
+  }
+  const pointsA = (extraA.points || []).map((point) => ({ x: point.t * 1000, y: point.v }));
+  const pointsB = (extraB.points || []).map((point) => ({ x: point.t * 1000, y: point.v }));
+  if (!pointsA.length && !pointsB.length) {
+    return;
+  }
+  const nameA = truncateCompareName(getServerDisplayName(serverA), 24);
+  const nameB = truncateCompareName(getServerDisplayName(serverB), 24);
+  const colorA = "#f59e0b";
+  const colorB = "#38bdf8";
+
+  state.compareChart = new Chart(canvas, {
+    type: "line",
+    data: {
+      datasets: [
+        {
+          label: `A · ${nameA}`,
+          data: pointsA,
+          borderColor: colorA,
+          backgroundColor: "rgba(245, 158, 11, 0.14)",
+          borderWidth: 2,
+          fill: true,
+          tension: 0.25,
+          pointRadius: 0,
+          pointHitRadius: 6,
+          spanGaps: false,
+          yAxisID: "yA",
+        },
+        {
+          label: `B · ${nameB}`,
+          data: pointsB,
+          borderColor: colorB,
+          backgroundColor: "rgba(56, 189, 248, 0.14)",
+          borderWidth: 2,
+          fill: true,
+          tension: 0.25,
+          pointRadius: 0,
+          pointHitRadius: 6,
+          spanGaps: false,
+          yAxisID: "yB",
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      plugins: {
+        legend: {
+          labels: { color: "#cbd5e1", usePointStyle: true, boxWidth: 10 },
+        },
+        tooltip: {
+          callbacks: {
+            title(items) {
+              const first = items[0];
+              return first ? formatSnapshotTimestamp(first.parsed.x / 1000) : "";
+            },
+            label(item) {
+              return `${item.dataset.label}: ${fmtInt(item.parsed.y)} pemain`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: "linear",
+          ticks: {
+            color: "#94a3b8",
+            maxTicksLimit: 6,
+            callback(value) {
+              const parts = getDateParts(Math.round(Number(value) / 1000));
+              return `${parts.day} ${parts.month} ${parts.hour}.${parts.minute}`;
+            },
+          },
+          grid: { color: "rgba(148, 163, 184, 0.08)" },
+        },
+        yA: {
+          stack: "duel",
+          position: "left",
+          beginAtZero: true,
+          title: { display: true, text: `A · ${nameA}`, color: colorA },
+          ticks: { color: colorA, precision: 0, maxTicksLimit: 4 },
+          grid: { color: "rgba(245, 158, 11, 0.08)" },
+        },
+        yB: {
+          stack: "duel",
+          position: "left",
+          beginAtZero: true,
+          title: { display: true, text: `B · ${nameB}`, color: colorB },
+          ticks: { color: colorB, precision: 0, maxTicksLimit: 4 },
+          grid: { color: "rgba(56, 189, 248, 0.08)" },
+        },
+      },
+    },
+  });
+}
+
 function renderCompare() {
   if (!elements.compareStats) {
     return;
@@ -2165,6 +2651,11 @@ function renderCompare() {
 
   if (!state.servers.length) {
     elements.compareStats.innerHTML = `<div class="compare-empty-state">Belum ada data server untuk dibandingkan.</div>`;
+    state.compareLastCopy = null;
+    if (state.compareChart) {
+      state.compareChart.destroy();
+      state.compareChart = null;
+    }
     return;
   }
 
@@ -2173,12 +2664,19 @@ function renderCompare() {
 
   if (!serverA || !serverB) {
     elements.compareStats.innerHTML = `<div class="compare-empty-state">Pilih Server A dan Server B untuk mulai compare.</div>`;
+    state.compareLastCopy = null;
+    if (state.compareChart) {
+      state.compareChart.destroy();
+      state.compareChart = null;
+    }
     return;
   }
 
   const latestTimestamp = getLatestSnapshotTimestamp();
   const modelA = computeCompareModel(serverA, latestTimestamp);
   const modelB = computeCompareModel(serverB, latestTimestamp);
+  const extraA = buildCompareExtras(serverA, modelA, latestTimestamp);
+  const extraB = buildCompareExtras(serverB, modelB, latestTimestamp);
 
   if (elements.compareNote) {
     const modeNote =
@@ -2191,48 +2689,36 @@ function renderCompare() {
   const nameA = escapeHtml(getServerDisplayName(serverA));
   const nameB = escapeHtml(getServerDisplayName(serverB));
 
-  const rows = [
-    { key: "speedPerDay", label: "Kecepatan naik (per hari)", higherIsBetter: true, decimals: 2 },
-    { key: "avg", label: "Rata-rata player", higherIsBetter: true, decimals: 0 },
-    { key: "peak", label: "Tertinggi (peak)", higherIsBetter: true, decimals: 0 },
-    { key: "floor", label: "Terendah (floor)", higherIsBetter: true, decimals: 0 },
-    { key: "stability", label: "Stabilitas (naik-turun %, gap-aware)", higherIsBetter: false, decimals: 2 },
-    { key: "maxplayers", label: "Max player (capacity)", higherIsBetter: true, decimals: 0 },
-  ];
+  const rows = buildCompareRows(modelA, modelB, extraA, extraB);
+  const verdictInfo = buildCompareVerdict(serverA, serverB, modelA, modelB, extraA, extraB, rows);
+  state.compareLastCopy = buildCompareDuelText(verdictInfo, rows, latestTimestamp);
 
   const gridCells = [];
-  gridCells.push(`<div class="compare-head"></div>`);
-  gridCells.push(`<div class="compare-head">${nameA}</div>`);
-  gridCells.push(`<div class="compare-head">${nameB}</div>`);
+  gridCells.push(`
+    <div class="compare-verdict">
+      <div class="compare-verdict-body">
+        <div class="compare-verdict-text">${escapeHtml(verdictInfo.verdict)}</div>
+        <div class="compare-verdict-note">Verdict dari ${verdictInfo.total} kategori dinilai · Max player tidak dihitung</div>
+      </div>
+      <div class="compare-verdict-score" title="Skor duel kategori">A ${verdictInfo.winsA} - ${verdictInfo.winsB} B</div>
+    </div>
+  `);
+  gridCells.push(`<div class="compare-head compare-head-empty"></div>`);
+  gridCells.push(`<div class="compare-head">A · ${nameA}</div>`);
+  gridCells.push(`<div class="compare-head">B · ${nameB}</div>`);
   gridCells.push(`<div class="compare-divider"></div>`);
 
   rows.forEach((row) => {
-    const aValue = modelA.metrics[row.key];
-    const bValue = modelB.metrics[row.key];
-    const baseTones = getCompareTone(aValue, bValue, row.higherIsBetter);
-    const tones = { a: baseTones.a, b: baseTones.b };
-    let aText;
-    let bText;
-    const isShortSpan = row.key === "speedPerDay" && (!modelA.fullDay || !modelB.fullDay);
-    if (isShortSpan) {
-      const aToneValue = modelA.fullDay ? aValue : modelA.metrics.spanChange;
-      const bToneValue = modelB.fullDay ? bValue : modelB.metrics.spanChange;
-      const spanTones = getCompareTone(aToneValue, bToneValue, row.higherIsBetter);
-      aText = modelA.fullDay ? formatCompareValue(aValue, { decimals: row.decimals }) : modelA.metrics.spanChangeLabel || "Data belum cukup";
-      bText = modelB.fullDay ? formatCompareValue(bValue, { decimals: row.decimals }) : modelB.metrics.spanChangeLabel || "Data belum cukup";
-      tones.a = aToneValue === null || aToneValue === undefined ? "neutral" : spanTones.a;
-      tones.b = bToneValue === null || bToneValue === undefined ? "neutral" : spanTones.b;
-    } else {
-      aText = formatCompareValue(aValue, { decimals: row.decimals });
-      bText = formatCompareValue(bValue, { decimals: row.decimals });
-    }
-
+    const tones = getCompareTone(row.aNum, row.bNum, row.higherIsBetter);
+    const markA = row.winner === "a" ? '<span class="compare-win" aria-label="menang">▲</span>' : "";
+    const markB = row.winner === "b" ? '<span class="compare-win" aria-label="menang">▲</span>' : "";
     gridCells.push(`<div class="compare-label">${escapeHtml(row.label)}</div>`);
-    gridCells.push(`<div class="compare-value ${tones.a}">${escapeHtml(aText)}</div>`);
-    gridCells.push(`<div class="compare-value ${tones.b}">${escapeHtml(bText)}</div>`);
+    gridCells.push(`<div class="compare-value ${tones.a}">${escapeHtml(row.aText)}${markA}</div>`);
+    gridCells.push(`<div class="compare-value ${tones.b}">${escapeHtml(row.bText)}${markB}</div>`);
   });
 
   elements.compareStats.innerHTML = gridCells.join("");
+  drawCompareChart(extraA, extraB, serverA, serverB);
 }
 
 function computeMedian(values) {
@@ -5781,6 +6267,48 @@ if (elements.compareSearchInputB) {
     state.compareSearchQueryB = event.target.value;
     updateCompareOptions();
     renderCompare();
+  });
+}
+if (elements.compareCopyButton) {
+  let copyResetTimer = 0;
+  elements.compareCopyButton.addEventListener("click", () => {
+    const text = state.compareLastCopy;
+    if (!text) {
+      return;
+    }
+    const done = () => {
+      elements.compareCopyButton.classList.add("is-copied");
+      elements.compareCopyButton.textContent = "Tersalin ✓";
+      if (copyResetTimer) {
+        clearTimeout(copyResetTimer);
+      }
+      copyResetTimer = setTimeout(() => {
+        elements.compareCopyButton.classList.remove("is-copied");
+        elements.compareCopyButton.textContent = "Copy hasil duel";
+      }, 1600);
+    };
+    try {
+      if (
+        window.SampWorld &&
+        typeof window.SampWorld.copyTextToClipboard === "function"
+      ) {
+        window.SampWorld.copyTextToClipboard(text).then(done, done);
+      } else if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(text).then(done, done);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+        done();
+      }
+    } catch (error) {
+      // clipboard tidak tersedia
+    }
   });
 }
 elements.timeframeControls.addEventListener("click", (event) => {

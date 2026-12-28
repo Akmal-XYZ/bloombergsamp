@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261227_6">
-  <link rel="stylesheet" href="world.css?v=20261227_6">
-  <link rel="stylesheet" href="terminal.css?v=20261227_6">
+  <link rel="stylesheet" href="style.css?v=20261227_7">
+  <link rel="stylesheet" href="world.css?v=20261227_7">
+  <link rel="stylesheet" href="terminal.css?v=20261227_7">
   <style>
     .chart-panel .panel-head {
       align-items: flex-start;
@@ -426,6 +426,14 @@
       <div id="compareStats" class="compare-stats">
         <div class="compare-empty-state">Pilih Server A dan Server B untuk mulai compare.</div>
       </div>
+
+      <div class="compare-chart-head">
+        <span class="panel-label">GRAFIK DUEL · 30 HARI</span>
+        <button id="compareCopyButton" type="button" class="action-button compare-copy-btn">Copy hasil duel</button>
+      </div>
+      <div class="compare-chart-box">
+        <canvas id="compareChart" aria-label="Grafik duel dua server"></canvas>
+      </div>
     </section>
 
     <footer class="site-footer" aria-label="Developer credit">
@@ -434,9 +442,9 @@
     </footer>
   </div>
 
-  <script src="story.js?v=20261227_6"></script>
-  <script src="terminal.js?v=20261227_6"></script>
-  <script src="app.js?v=20261227_6"></script>
-  <script src="world.js?v=20261227_6"></script>
+  <script src="story.js?v=20261227_7"></script>
+  <script src="terminal.js?v=20261227_7"></script>
+  <script src="app.js?v=20261227_7"></script>
+  <script src="world.js?v=20261227_7"></script>
 </body>
 </html>
