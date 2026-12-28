@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const https = require("node:https");
+const serverCode = require("../web/server-code.js");
 
 const API_URL = "https://sa-mp.co.id/api/server.php";
 const USER_AGENT =
@@ -26,6 +27,121 @@ function encodeWeather(value) {
   return /^-?\d+$/.test(text) ? Number(text) : text;
 }
 
+function round2(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function median(values) {
+  const list = (values || []).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!list.length) return null;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+}
+
+function normalizeTags(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item == null ? "" : item).trim()).filter(Boolean).slice(0, 20);
+  }
+  if (typeof value === "string" && value.trim()) {
+    return value.split(",").map((item) => item.trim()).filter(Boolean).slice(0, 20);
+  }
+  return [];
+}
+
+function parseCreatedAtTs(value) {
+  if (value == null || value === "") return 0;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value > 1e12 ? Math.floor(value / 1000) : Math.floor(value);
+  }
+  const text = String(value).trim();
+  if (!text) return 0;
+  const wib = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (wib) {
+    return Math.floor(
+      Date.UTC(
+        Number(wib[1]),
+        Number(wib[2]) - 1,
+        Number(wib[3]),
+        Number(wib[4] || 0),
+        Number(wib[5] || 0),
+        Number(wib[6] || 0)
+      ) / 1000 - 7 * 3600
+    );
+  }
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+}
+
+// Hanya angka agregat yang disimpan. Nama pemain dibuang di sini.
+function computeCrowd(players, onlinePlayers) {
+  if (!Array.isArray(players) || !players.length) return null;
+  if (Number(onlinePlayers) > 100) return null;
+  const pings = [];
+  const scores = [];
+  for (const player of players) {
+    if (!player || typeof player !== "object") continue;
+    const ping = Number(player.ping);
+    if (Number.isFinite(ping) && ping > 0) pings.push(ping);
+    const score = Number(player.score);
+    if (Number.isFinite(score)) scores.push(score);
+  }
+  if (!pings.length && !scores.length) return null;
+  const medianPing = pings.length ? median(pings) : null;
+  const medianScore = scores.length ? median(scores) : null;
+  const newShare = scores.length
+    ? (scores.filter((score) => score <= 1).length / scores.length) * 100
+    : null;
+  return {
+    medianPing: medianPing == null ? null : round2(medianPing),
+    newShare: newShare == null ? null : round2(newShare),
+    medianScore: medianScore == null ? null : round2(medianScore),
+    scores: scores.length,
+    pings: pings.length,
+  };
+}
+
+function parseWorldtimeHour(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (!raw) return null;
+  const match = raw.match(/^(\d{1,2})(?::|\.)?(\d{2})?/);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
+}
+
+function wibHour(unixSeconds) {
+  return new Date((Number(unixSeconds) + 7 * 3600) * 1000).getUTCHours();
+}
+
+function hourDiff(left, right) {
+  const diff = Math.abs(left - right) % 24;
+  return Math.min(diff, 24 - diff);
+}
+
+function normalizeClockKey(hour) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function mergeCrowdStat(before, sample) {
+  const base = before && typeof before === "object" ? before : {};
+  const hasAny = sample && (sample.medianPing != null || sample.newShare != null || sample.medianScore != null);
+  if (!hasAny) return before;
+  const prevSamples = Number(base.samples) || 0;
+  const samples = prevSamples + 1;
+  const avg = (prev, next) => {
+    if (next == null) return prev == null ? null : prev;
+    if (prev == null) return next;
+    return round2((Number(prev) * prevSamples + Number(next)) / samples);
+  };
+  return {
+    medianPing: avg(base.medianPing, sample.medianPing),
+    newShare: avg(base.newShare, sample.newShare),
+    medianScore: avg(base.medianScore, sample.medianScore),
+    samples,
+  };
+}
+
 function normalizeRecords(payload, timestamp) {
   if (!Array.isArray(payload)) return [];
   const records = [];
@@ -41,6 +157,7 @@ function normalizeRecords(payload, timestamp) {
     const online = Number.isFinite(onlineValue) ? (onlineValue ? 1 : 0) : 1;
     const worldtimeValue = item.worldtime ?? item.time ?? "";
 
+    const createdAtRaw = item.createdAt == null ? "" : String(item.createdAt);
     records.push({
       timestamp,
       ip: String(ip),
@@ -53,6 +170,15 @@ function normalizeRecords(payload, timestamp) {
       worldtime: String(worldtimeValue),
       weather: encodeWeather(item.weather),
       online,
+      language: String(item.language || ""),
+      tags: normalizeTags(item.tags),
+      version: String(item.version || ""),
+      weburl: String(item.weburl || ""),
+      passworded: Boolean(Number(item.passworded)),
+      logoUrl: String(item.logoUrl || ""),
+      createdAt: createdAtRaw,
+      createdAtTs: parseCreatedAtTs(createdAtRaw),
+      crowd: computeCrowd(item.players, onlinePlayers),
     });
   }
   return records;
@@ -150,11 +276,6 @@ function wibDayKey(unixSeconds) {
   return shifted.toISOString().slice(0, 10);
 }
 
-function round2(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
-}
-
 function aggregateRowsToArray(rows) {
   if (Array.isArray(rows)) return rows;
   if (rows && typeof rows === "object") {
@@ -189,12 +310,62 @@ function mergeDailyLive(existingDay, dayKey, timestamp, totalPlayers, perServer)
     const bSum = Number.isFinite(Number(before.sum)) ? Number(before.sum) : (Number(before.avg) || 0) * bSamples;
     const nSamples = bSamples + 1;
     const nSum = bSum + (Number(item.players) || 0);
-    servers[item.key] = {
+    const next = {
+      ...before,
       sum: round2(nSum),
       samples: nSamples,
       avg: round2(nSum / nSamples),
       peak: Math.max(Number(before.peak) || 0, Number(item.players) || 0),
     };
+
+    // Cuaca per menit: wx{id: menit}, wxChanges, lastWx (pembanding perubahan).
+    const wxKey = item.weather == null ? "" : String(item.weather).trim();
+    if (wxKey !== "") {
+      const wx = { ...(before.wx && typeof before.wx === "object" ? before.wx : {}) };
+      wx[wxKey] = (Number(wx[wxKey]) || 0) + 1;
+      next.wx = wx;
+      let changes = Number(before.wxChanges) || 0;
+      if (before.lastWx !== undefined && String(before.lastWx) !== wxKey) changes += 1;
+      next.wxChanges = changes;
+      next.lastWx = wxKey;
+    }
+
+    // Rata-rata pemain per jam WIB.
+    const hour = Number(item.hour);
+    if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+      const hourAvg = Array.isArray(before.hourAvg) ? before.hourAvg.slice(0, 24) : [];
+      const hourN = Array.isArray(before.hourN) ? before.hourN.slice(0, 24) : [];
+      for (let i = 0; i < 24; i += 1) {
+        hourAvg[i] = Number(hourAvg[i]) || 0;
+        hourN[i] = Number(hourN[i]) || 0;
+      }
+      const prevN = hourN[hour];
+      hourAvg[hour] = round2((hourAvg[hour] * prevN + (Number(item.players) || 0)) / (prevN + 1));
+      hourN[hour] = prevN + 1;
+      next.hourAvg = hourAvg;
+      next.hourN = hourN;
+    }
+
+    // Jam kota: berapa sampel, berapa yang sinkron WIB (selisih <= 1 jam), sebaran nilai.
+    if (item.worldtime != null && String(item.worldtime).trim() !== "") {
+      const worldHour = parseWorldtimeHour(item.worldtime);
+      if (worldHour !== null) {
+        const prevClock = before.clock && typeof before.clock === "object" ? before.clock : {};
+        const values = { ...(prevClock.values && typeof prevClock.values === "object" ? prevClock.values : {}) };
+        const clockKey = normalizeClockKey(worldHour);
+        values[clockKey] = (Number(values[clockKey]) || 0) + 1;
+        const samples = (Number(prevClock.samples) || 0) + 1;
+        const sync = (Number(prevClock.sync) || 0) + (hourDiff(worldHour, wibHour(timestamp)) <= 1 ? 1 : 0);
+        next.clock = { sync, samples, values };
+      }
+    }
+
+    if (item.crowd) {
+      const crowd = mergeCrowdStat(before.crowd, item.crowd);
+      if (crowd) next.crowd = crowd;
+    }
+
+    servers[item.key] = next;
   });
   return {
     date: base.date || dayKey,
@@ -346,6 +517,100 @@ async function backfillDailyFromAgg60(db, catalog, liveStartTs, timestamp, meta)
   return { days: writtenDays, buckets: bucketKeys.length, done: batchDone };
 }
 
+function buildWeatherBackfillUpdates(dailyValue, agg5Value, agg60Value, idxToKey) {
+  const daily = dailyValue && typeof dailyValue === "object" ? dailyValue : {};
+  const targets = new Map();
+  Object.keys(daily).forEach((date) => {
+    const day = daily[date];
+    const servers = day && day.servers && typeof day.servers === "object" ? day.servers : {};
+    Object.keys(servers).forEach((key) => {
+      const stat = servers[key] && typeof servers[key] === "object" ? servers[key] : {};
+      const existing = stat.wx && typeof stat.wx === "object" ? stat.wx : {};
+      const hasWx = Object.values(existing).some((minutes) => Number(minutes) > 0);
+      targets.set(`${date}\u0001${key}`, {
+        date,
+        key,
+        skip: hasWx,
+        wx: {},
+        changes: 0,
+        estimated: 0,
+        lastWx: null,
+        filled: false,
+      });
+    });
+  });
+
+  const applyRows = (aggValue, estimator, isAgg60) => {
+    const bucketKeys = Object.keys(aggValue || {})
+      .map(Number)
+      .filter(Number.isFinite)
+      .sort((left, right) => left - right);
+    for (const bucketTs of bucketKeys) {
+      const rows = aggregateRowsToArray(aggValue[String(bucketTs)]);
+      for (const row of rows) {
+        if (!Array.isArray(row) || row.length < 8) continue;
+        const idx = Number(row[0]);
+        const key = idxToKey.get(idx);
+        if (!key) continue;
+        const weather = row[5] == null ? "" : String(row[5]).trim();
+        if (!weather) continue;
+        const rowTs = isAgg60 ? bucketTs : Number(row[7]) || bucketTs;
+        const date = wibDayKey(rowTs);
+        const target = targets.get(`${date}\u0001${key}`);
+        if (!target || target.skip) continue;
+        const minutes = isAgg60 ? 60 : Math.max(1, Number(row[2]) || 1);
+        target.wx[weather] = (Number(target.wx[weather]) || 0) + minutes;
+        if (estimator) target.estimated += minutes;
+        if (target.lastWx !== null && target.lastWx !== weather) target.changes += 1;
+        target.lastWx = weather;
+        target.filled = true;
+      }
+    }
+  };
+
+  applyRows(agg5Value, false, false);
+  applyRows(agg60Value, true, true);
+
+  const updates = {};
+  let updatedServers = 0;
+  const updatedDays = new Set();
+  targets.forEach((target) => {
+    if (target.skip || !target.filled) return;
+    const base = `daily/${target.date}/servers/${target.key}`;
+    updates[`${base}/wx`] = target.wx;
+    updates[`${base}/wxChanges`] = target.changes;
+    updates[`${base}/wxEstimated`] = target.estimated;
+    if (target.lastWx !== null) updates[`${base}/lastWx`] = target.lastWx;
+    updatedServers += 1;
+    updatedDays.add(target.date);
+  });
+  return { updates, updatedServers, updatedDays: updatedDays.size };
+}
+
+async function backfillWeatherHistory(db, catalog, meta) {
+  const safeMeta = meta && typeof meta === "object" ? meta : {};
+  if (safeMeta.weatherBackfillDone) return null;
+  const idxToKey = new Map();
+  Object.keys(catalog || {}).forEach((key) => {
+    const idx = Number(catalog[key] && catalog[key].idx);
+    if (Number.isFinite(idx)) idxToKey.set(idx, key);
+  });
+  const [dailySnap, agg5Snap, agg60Snap] = await Promise.all([
+    db.ref("daily").once("value"),
+    db.ref("agg5").once("value"),
+    db.ref("agg60").once("value"),
+  ]);
+  const result = buildWeatherBackfillUpdates(
+    dailySnap.val() || {},
+    agg5Snap.val() || {},
+    agg60Snap.val() || {},
+    idxToKey
+  );
+  const updates = { ...result.updates, "meta/weatherBackfillDone": true };
+  await db.ref().update(updates);
+  return { updatedServers: result.updatedServers, updatedDays: result.updatedDays };
+}
+
 async function deleteOldKeys(db, path, cutoffTimestamp) {
   let deleted = 0;
   for (let i = 0; i < 20; i += 1) {
@@ -403,6 +668,80 @@ async function releaseCollectLock(lock) {
   } catch {
     // biarkan lock kedaluwarsa sendiri
   }
+}
+
+function allocateCodesForCatalog(catalog, keyRecords) {
+  const entries = new Map();
+  Object.keys(catalog || {}).forEach((key) => {
+    const entry = catalog[key];
+    if (!entry || typeof entry !== "object") return;
+    entries.set(key, {
+      id: key,
+      hostname: String(entry.hostname || ""),
+      gamemode: String(entry.gamemode || ""),
+      tags: normalizeTags(entry.tags).join(","),
+      recordPeak: Number(entry.recordPeak) || 0,
+      code: entry.code ? String(entry.code) : "",
+    });
+  });
+  (keyRecords || []).forEach(({ key, record }) => {
+    if (!record) return;
+    if (!entries.has(key)) {
+      entries.set(key, {
+        id: key,
+        hostname: String(record.hostname || ""),
+        gamemode: String(record.gamemode || ""),
+        tags: normalizeTags(record.tags).join(","),
+        recordPeak: Number(record.onlinePlayers) || 0,
+        code: "",
+      });
+      return;
+    }
+    const entry = entries.get(key);
+    if (!entry.code) {
+      if (record.hostname) entry.hostname = record.hostname;
+      if (record.gamemode) entry.gamemode = record.gamemode;
+      if (record.tags && normalizeTags(record.tags).length) entry.tags = normalizeTags(record.tags).join(",");
+      entry.recordPeak = Math.max(entry.recordPeak, Number(record.onlinePlayers) || 0);
+    }
+  });
+
+  const used = new Set();
+  let hasExisting = false;
+  entries.forEach((entry) => {
+    if (entry.code) {
+      used.add(entry.code);
+      hasExisting = true;
+    }
+  });
+  const missing = Array.from(entries.values())
+    .filter((entry) => !entry.code)
+    .sort((a, b) => b.recordPeak - a.recordPeak);
+  const out = new Map();
+  if (!hasExisting && missing.length) {
+    const assigned = serverCode.assignCodes(
+      missing.map((entry) => ({
+        id: entry.id,
+        hostname: entry.hostname,
+        gamemode: entry.gamemode,
+        tags: entry.tags,
+        recordPeak: entry.recordPeak,
+      }))
+    );
+    missing.forEach((entry) => {
+      let code = assigned.get(entry.id);
+      if (!code || used.has(code)) code = serverCode.uniqueCodeFor(entry, used);
+      used.add(code);
+      out.set(entry.id, code);
+    });
+  } else {
+    missing.forEach((entry) => {
+      const code = serverCode.uniqueCodeFor(entry, used);
+      used.add(code);
+      out.set(entry.id, code);
+    });
+  }
+  return out;
 }
 
 /**
@@ -467,6 +806,10 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
     }
 
     const updates = {};
+    const assignedCodes = allocateCodesForCatalog(
+      catalog,
+      uniqueRecords.map((record) => ({ key: toServerKey(record.ip, record.port), record }))
+    );
 
     if (newRecords.length) {
       const seqRef = db.ref("meta/nextIndex");
@@ -482,6 +825,7 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
         const idx = startIndex + offset;
         const initialNames = record.hostname ? [{ name: record.hostname, ts: timestamp }] : [];
         const initialActiveTs = record.onlinePlayers >= 2 ? timestamp : 0;
+        const code = assignedCodes.get(key) || "";
         catalog[key] = {
           idx,
           ip: record.ip,
@@ -489,6 +833,15 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
           hostname: record.hostname,
           gamemode: record.gamemode,
           mapname: record.mapname,
+          code,
+          language: record.language,
+          tags: record.tags,
+          version: record.version,
+          weburl: record.weburl,
+          passworded: record.passworded,
+          logoUrl: record.logoUrl,
+          createdAt: record.createdAt,
+          createdAtTs: record.createdAtTs,
           firstSeenTs: timestamp,
           lastSeenTs: timestamp,
           lastActiveTs: initialActiveTs,
@@ -503,6 +856,15 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
           hostname: record.hostname,
           gamemode: record.gamemode,
           mapname: record.mapname,
+          code,
+          language: record.language,
+          tags: record.tags,
+          version: record.version,
+          weburl: record.weburl,
+          passworded: record.passworded,
+          logoUrl: record.logoUrl,
+          createdAt: record.createdAt,
+          createdAtTs: record.createdAtTs,
           firstSeen: timestamp,
           firstSeenTs: timestamp,
           lastSeenTs: timestamp,
@@ -513,6 +875,16 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
         };
       });
     }
+
+    // Kode server disimpan SEKALI dan tidak pernah dihitung ulang.
+    assignedCodes.forEach((code, key) => {
+      const entry = catalog[key];
+      if (!entry || !code) return;
+      if (entry.code !== code || updates[`servers/${key}`]) {
+        entry.code = code;
+        updates[`servers/${key}/code`] = code;
+      }
+    });
 
     // Rekam jejak server (firstSeenTs, lastSeenTs, lastActiveTs, recordPeak, names[] max 5)
     // + update metadata kalau hostname/gamemode/mapname berubah.
@@ -582,6 +954,40 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
         entry.mapname = record.mapname;
         updates[`servers/${key}/mapname`] = record.mapname;
       }
+
+      // Metadata sumber yang dulu dibuang: simpan supaya bisa dianalisis.
+      if (String(entry.language || "") !== record.language) {
+        entry.language = record.language;
+        updates[`servers/${key}/language`] = record.language;
+      }
+      if (JSON.stringify(normalizeTags(entry.tags)) !== JSON.stringify(record.tags)) {
+        entry.tags = record.tags;
+        updates[`servers/${key}/tags`] = record.tags;
+      }
+      if (String(entry.version || "") !== record.version) {
+        entry.version = record.version;
+        updates[`servers/${key}/version`] = record.version;
+      }
+      if (String(entry.weburl || "") !== record.weburl) {
+        entry.weburl = record.weburl;
+        updates[`servers/${key}/weburl`] = record.weburl;
+      }
+      if (Boolean(entry.passworded) !== Boolean(record.passworded)) {
+        entry.passworded = record.passworded;
+        updates[`servers/${key}/passworded`] = record.passworded;
+      }
+      if (String(entry.logoUrl || "") !== record.logoUrl) {
+        entry.logoUrl = record.logoUrl;
+        updates[`servers/${key}/logoUrl`] = record.logoUrl;
+      }
+      if (record.createdAt && String(entry.createdAt || "") !== record.createdAt) {
+        entry.createdAt = record.createdAt;
+        updates[`servers/${key}/createdAt`] = record.createdAt;
+      }
+      if (record.createdAtTs && Number(entry.createdAtTs || 0) !== record.createdAtTs) {
+        entry.createdAtTs = record.createdAtTs;
+        updates[`servers/${key}/createdAtTs`] = record.createdAtTs;
+      }
     }
 
     const rawRows = [];
@@ -605,7 +1011,14 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
       ];
       rawRows.push(row);
       aggInputRows.push([idx, record.onlinePlayers, record.maxplayers, record.weather, record.worldtime, record.online, timestamp]);
-      perServerDaily.push({ key, players: record.onlinePlayers });
+      perServerDaily.push({
+        key,
+        players: record.onlinePlayers,
+        weather: record.weather,
+        worldtime: record.worldtime,
+        hour: wibHour(timestamp),
+        crowd: record.crowd,
+      });
       totalPlayers += record.onlinePlayers;
       if (record.online && record.onlinePlayers > 0) activeServers += 1;
     }
@@ -665,6 +1078,17 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
       }
     }
 
+    let weatherBackfill = null;
+    if (!meta.weatherBackfillDone) {
+      try {
+        weatherBackfill = await backfillWeatherHistory(db, catalog, {
+          weatherBackfillDone: Boolean(meta.weatherBackfillDone),
+        });
+      } catch (error) {
+        weatherBackfill = { error: error && error.message ? error.message : "weather backfill failed" };
+      }
+    }
+
     let cleanup = null;
     if (cleanupDue) {
       try {
@@ -682,6 +1106,7 @@ async function collectOnce(db, { timeoutMs = 30_000, state = null, timestamp: fi
       activeServers,
       newServers: newRecords.length,
       ...(dailyBackfill ? { dailyBackfill } : {}),
+      ...(weatherBackfill ? { weatherBackfill } : {}),
       ...(cleanup ? { cleanup } : {}),
     };
   } finally {
@@ -698,6 +1123,13 @@ module.exports = {
   AGG60_RETENTION_SECONDS,
   toServerKey,
   encodeWeather,
+  median,
+  normalizeTags,
+  parseCreatedAtTs,
+  computeCrowd,
+  parseWorldtimeHour,
+  wibHour,
+  mergeCrowdStat,
   normalizeRecords,
   fetchPayload,
   mergeAggregateRows,
@@ -707,6 +1139,9 @@ module.exports = {
   aggregateAgg60ToDaily,
   mergeDailyAddition,
   backfillDailyFromAgg60,
+  buildWeatherBackfillUpdates,
+  backfillWeatherHistory,
+  allocateCodesForCatalog,
   DAILY_BACKFILL_BATCH,
   cleanupOldData,
   collectOnce,

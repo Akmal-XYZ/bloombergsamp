@@ -11,6 +11,7 @@ const RANGE_CONFIG = {
   "12h": { seconds: 12 * 60 * 60, source: "agg5", step: 2 },
   "24h": { seconds: 24 * 60 * 60, source: "agg5", step: 3 },
   "7d": { seconds: 7 * 24 * 60 * 60, source: "agg60", step: 2 },
+  "14d": { seconds: 14 * 24 * 60 * 60, source: "agg60", step: 1 },
   "30d": { seconds: 30 * 24 * 60 * 60, source: "agg60", step: 6 },
 };
 
