@@ -1379,14 +1379,30 @@
     }
   }
 
+  function getSkyApi() {
+    if (typeof SampSky !== "undefined" && SampSky) return SampSky;
+    if (typeof window !== "undefined" && window.SampSky) return window.SampSky;
+    if (typeof globalThis !== "undefined" && globalThis.SampSky) return globalThis.SampSky;
+    return null;
+  }
+
+  function ukuranText(n) {
+    const sky = getSkyApi();
+    if (!sky || typeof sky.ukuran !== "function") return "";
+    const text = sky.ukuran(n);
+    return text ? `≈ ${text}` : "";
+  }
+
   function renderPulse(model, index) {
     const populationEl = byId("worldPopulation");
+    const sizeEl = byId("worldPopulationSize");
     const statusEl = byId("worldPulseStatus");
     const activeEl = byId("worldActive");
     const clockEl = byId("worldClock");
     const lastSignalEl = byId("worldLastSignal");
     if (!model || index < 0 || index >= model.snapshots.length) {
       if (populationEl) populationEl.textContent = "—";
+      if (sizeEl) sizeEl.textContent = "";
       if (statusEl) {
         statusEl.textContent = "Menunggu sinyal";
         statusEl.className = "world-pulse-status";
@@ -1399,6 +1415,7 @@
     const slice = model.snapshots[index];
     const status = getPulseStatusAt(model, index);
     if (populationEl) populationEl.textContent = fmtInt(slice.total);
+    if (sizeEl) sizeEl.textContent = ukuranText(slice.total);
     if (statusEl) {
       statusEl.textContent = status;
       statusEl.className = `world-pulse-status ${getPulseTone(status)}`;

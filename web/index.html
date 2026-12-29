@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="author" content="akmalshellby">
   <title>ISSG — SA-MP Server Monitor</title>
-  <link rel="stylesheet" href="style.css?v=20261229_1">
-  <link rel="stylesheet" href="world.css?v=20261229_1">
-  <link rel="stylesheet" href="terminal.css?v=20261229_1">
-  <link rel="stylesheet" href="radar.css?v=20261229_1">
-  <link rel="stylesheet" href="hidup.css?v=20261229_1">
+  <link rel="stylesheet" href="style.css?v=20261229_2">
+  <link rel="stylesheet" href="world.css?v=20261229_2">
+  <link rel="stylesheet" href="terminal.css?v=20261229_2">
+  <link rel="stylesheet" href="radar.css?v=20261229_2">
+  <link rel="stylesheet" href="hidup.css?v=20261229_2">
   <style>
     .chart-panel .panel-head { align-items: flex-start; gap: 16px; }
     .chart-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; width: 100%; min-width: 0; max-width: 100%; }
@@ -88,6 +88,7 @@
           <div class="world-pulse-main">
             <span class="status-label">ISSG | TOTAL PEMAIN</span>
             <strong id="worldPopulation" class="world-population">0</strong>
+            <span id="worldPopulationSize" class="world-population-size"></span>
             <span id="worldPulseStatus" class="world-pulse-status">Menunggu sinyal</span>
           </div>
           <div class="world-pulse-stats">
@@ -97,6 +98,7 @@
           </div>
         </div>
         <section id="issgStrip" class="issg-strip" aria-label="Indikator ISSG"></section>
+        <p id="issgSkyLine" class="issg-sky-line" aria-label="Siaran langit"><b>SIARAN LANGIT</b> · menunggu data langit.</p>
       </section>
 
       <section id="serverGue" class="panel server-gue" aria-label="Server Gue"></section>
@@ -237,7 +239,7 @@
               <strong id="serverTime">N/A</strong>
             </div>
             <div class="meta-chip">
-              <span class="status-label">Weather (Cuaca)</span>
+              <span class="status-label">Langit Server (Cuaca)</span>
               <strong id="serverWeather">N/A</strong>
             </div>
           </div>
@@ -354,6 +356,13 @@
 
     <!-- ============ F3 NEWS ============ -->
     <section id="tab-news" class="tab-panel" data-tab="news" hidden>
+      <section id="ceritaHariIni" class="panel cerita-hari-ini" aria-label="Cerita hari ini">
+        <div class="world-card-head">
+          <span class="panel-label">CERITA HARI INI · 24 JAM</span>
+          <span class="world-meta">Memuat cerita…</span>
+        </div>
+        <p class="day-story-text">Memuat cerita hari ini…</p>
+      </section>
       <section id="newswireV2" class="panel newsv2-panel" aria-label="Newswire ISSG">
         <div class="newsv2-head">
           <div>
@@ -557,19 +566,19 @@
     </div>
   </div>
 
-  <script src="sky.js?v=20261229_1"></script>
-  <script src="story.js?v=20261229_1"></script>
-  <script src="server-code.js?v=20261229_1"></script>
-  <script src="terminal.js?v=20261229_1"></script>
-  <script src="app.js?v=20261229_1"></script>
-  <script src="world.js?v=20261229_1"></script>
-  <script src="history.js?v=20261229_1"></script>
-  <script src="watch.js?v=20261229_1"></script>
-  <script src="signals.js?v=20261229_1"></script>
-  <script src="cerita-model.js?v=20261229_1"></script>
-  <script src="cerita.js?v=20261229_1"></script>
-  <script src="passport.js?v=20261229_1"></script>
-  <script src="newswire.js?v=20261229_1"></script>
-  <script src="mine.js?v=20261229_1"></script>
+  <script src="sky.js?v=20261229_2"></script>
+  <script src="story.js?v=20261229_2"></script>
+  <script src="server-code.js?v=20261229_2"></script>
+  <script src="terminal.js?v=20261229_2"></script>
+  <script src="app.js?v=20261229_2"></script>
+  <script src="world.js?v=20261229_2"></script>
+  <script src="history.js?v=20261229_2"></script>
+  <script src="watch.js?v=20261229_2"></script>
+  <script src="signals.js?v=20261229_2"></script>
+  <script src="cerita-model.js?v=20261229_2"></script>
+  <script src="cerita.js?v=20261229_2"></script>
+  <script src="passport.js?v=20261229_2"></script>
+  <script src="newswire.js?v=20261229_2"></script>
+  <script src="mine.js?v=20261229_2"></script>
 </body>
 </html>

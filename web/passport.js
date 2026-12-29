@@ -3,7 +3,9 @@
   "use strict";
 
   const PROFILE_URL = "/api/profile";
+  const SKY_CSV_URL = "/api/data.csv?range=24h";
   const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
+  const Story = root.SampStory || (typeof require === "function" ? require("./story.js") : null);
 
   const state = {
     profile: null,
@@ -14,6 +16,10 @@
     shareServer: null,
     pendingId: null,
     bound: false,
+    skyRows: null,
+    skyRowsAt: 0,
+    skyLoading: false,
+    skyPromise: null,
   };
 
   function byId(id) {
@@ -58,6 +64,202 @@
       dayKey: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`,
       dateLabel: `${pad(d.getUTCDate())} ${["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"][d.getUTCMonth()]} ${d.getUTCFullYear()}`,
     };
+  }
+
+  // ---------- Kartu Langit & strip 24 jam ----------
+
+  const KATEGORI_TEXT = {
+    cerah: "cerah",
+    berasap: "berasap",
+    mendung: "mendung",
+    badai: "badai petir",
+    kabut: "kabut",
+    panas: "panas",
+    pasir: "badai pasir",
+    interior: "interior",
+    luar: "langit luar",
+    kiamat: "langit kiamat",
+  };
+
+  function safeGrad(grad) {
+    const text = String(grad || "").trim();
+    if (!text || !/^[a-z0-9#(),.%\s-]+$/i.test(text)) return "linear-gradient(135deg, #1e293b, #0f172a)";
+    return text;
+  }
+
+  function skyBoxHtml(grad) {
+    return `<span class="sky-box" style="background:${esc(safeGrad(grad))}" title="ilustrasi warna, bukan tangkapan game" aria-hidden="true"></span>`;
+  }
+
+  function ukuranOf(n) {
+    return Sky && typeof Sky.ukuran === "function" ? Sky.ukuran(n) || "" : "";
+  }
+
+  function buildSkyStrip(rows, serverId, nowSeconds) {
+    const now = Number(nowSeconds) || Math.floor(Date.now() / 1000);
+    const currentHour = Math.floor(now / 3600) * 3600;
+    const start = currentHour - 23 * 3600;
+    const pad = (n) => String(n).padStart(2, "0");
+    const cells = [];
+    for (let i = 0; i < 24; i += 1) {
+      const hourStart = start + i * 3600;
+      cells.push({
+        hourStart,
+        hour: wibParts(hourStart).hour,
+        hourLabel: `${pad(wibParts(hourStart).hour)}.00`,
+        kind: "hole",
+        raw: "",
+        info: null,
+        key: null,
+        grad: "",
+        label: "tidak terekam",
+        changed: false,
+        _t: 0,
+      });
+    }
+    const byHour = new Map();
+    cells.forEach((cell) => byHour.set(cell.hourStart, cell));
+    (Array.isArray(rows) ? rows : []).forEach((row) => {
+      if (!row) return;
+      const id = `${row.ip}:${Number(row.port) || 0}`;
+      if (id !== serverId) return;
+      const t = Number(row.timestamp);
+      if (!(t >= start && t < currentHour + 3600)) return;
+      const cell = byHour.get(Math.floor(t / 3600) * 3600);
+      if (!cell) return;
+      const raw = row.weather === null || row.weather === undefined ? "" : String(row.weather).trim();
+      if (!raw) return;
+      if (!cell._t || t >= cell._t) {
+        cell._t = t;
+        cell.raw = raw;
+        cell.info = Sky && typeof Sky.info === "function" ? Sky.info(raw) : null;
+      }
+    });
+    cells.forEach((cell) => {
+      if (cell.info) {
+        cell.kind = "sky";
+        cell.key = cell.info.id !== null && cell.info.id !== undefined ? String(cell.info.id) : cell.raw;
+        cell.grad = cell.info.grad;
+        cell.label = cell.info.nama;
+      }
+      delete cell._t;
+    });
+    let prevKey = null;
+    cells.forEach((cell) => {
+      if (cell.kind === "hole") return;
+      cell.changed = prevKey !== null && cell.key !== prevKey;
+      prevKey = cell.key;
+    });
+    return cells;
+  }
+
+  function loadSkyRows() {
+    if (state.skyRows && Date.now() - state.skyRowsAt < 120000) return Promise.resolve(state.skyRows);
+    if (state.skyLoading && state.skyPromise) return state.skyPromise;
+    if (typeof fetch !== "function") return Promise.resolve(state.skyRows || []);
+    state.skyLoading = true;
+    state.skyPromise = fetch(SKY_CSV_URL, { cache: "no-store" })
+      .then((res) => (res.ok ? res.text() : ""))
+      .catch(() => "")
+      .then((text) => {
+        let rows = [];
+        try {
+          if (text) {
+            if (typeof parseCsv === "function") rows = parseCsv(text);
+            else if (root.SampNewswire && typeof root.SampNewswire.parseCsvLite === "function") rows = root.SampNewswire.parseCsvLite(text);
+          }
+        } catch (error) {
+          rows = [];
+        }
+        state.skyRows = Array.isArray(rows) ? rows : [];
+        state.skyRowsAt = Date.now();
+        state.skyLoading = false;
+        state.skyPromise = null;
+        return state.skyRows;
+      });
+    return state.skyPromise;
+  }
+
+  function renderSkyCard(server, nowSeconds) {
+    const nowInfo = (server && server.now) || {};
+    const rawText = nowInfo.weather === null || nowInfo.weather === undefined ? "" : String(nowInfo.weather).trim();
+    const info = rawText !== "" && Sky ? Sky.info(rawText) : null;
+    const knownId = Boolean(info && info.id !== null && info.id !== undefined);
+    const players = Number(nowInfo.onlinePlayers) || 0;
+    const code = (server && server.code) || fallbackCode(server || {});
+    const hourText = Sky && typeof Sky.parseHour === "function" ? Sky.parseHour(nowInfo.worldtime) || "" : "";
+    const hourNum = hourText ? Number(hourText.slice(0, 2)) : null;
+    const gameSlot = hourNum !== null && Number.isFinite(hourNum) && Sky && typeof Sky.slot === "function" ? Sky.slot(hourNum) : null;
+    const grad = info ? info.grad : "";
+    const skyTitle = info ? `${info.nama}${knownId ? ` (ID ${info.id})` : ""}` : "Belum tercatat";
+    const idText = info ? (knownId ? `ID ${info.id}` : "ID tidak dikenal") : "ID tidak terekam";
+    const categoryText = info ? KATEGORI_TEXT[info.kategori] || info.kategori : "tidak terekam";
+    const windText = info && Sky ? Sky.windLabel(info.angin) : "tidak terekam";
+    const jamText = hourText ? `${hourText}${gameSlot ? ` · ${gameSlot}` : ""}` : "tidak terekam";
+    const ukuranText = ukuranOf(players);
+
+    let storyText = "";
+    if (info && Story && typeof Story.renderSky === "function") {
+      try {
+        storyText = Story.renderSky(
+          { kat: info.kategori, p: players, waktu: gameSlot || undefined, lama: 0 },
+          {
+            s: code,
+            p: intFmt(players),
+            langit: info.nama,
+            id: knownId ? String(info.id) : "",
+            jam: hourText || "",
+            ukuran: ukuranText || "",
+            durasi: "",
+          },
+          `${server && server.id ? server.id : "srv"}|${rawText}|${nowInfo.worldtime || ""}|${players}`
+        ) || "";
+      } catch (error) {
+        storyText = "";
+      }
+    }
+    if (!storyText) {
+      storyText = info
+        ? `Langit server ${code} sekarang: ${info.nama}${knownId ? ` (ID ${info.id})` : ""}.`
+        : "Langit server belum terekam di snapshot terbaru.";
+    }
+
+    const cells = buildSkyStrip(state.skyRows || [], (server && server.id) || `${(server && server.ip) || ""}:${(server && server.port) || 0}`, nowSeconds);
+    const recorded = cells.filter((cell) => cell.kind === "sky").length;
+    const holes = cells.length - recorded;
+    const cellsHtml = cells
+      .map((cell) => {
+        if (cell.kind === "hole") {
+          return `<span class="sky-strip-cell is-hole" title="${esc(cell.hourLabel)} WIB · tidak terekam"></span>`;
+        }
+        return `<span class="sky-strip-cell" style="background:${esc(safeGrad(cell.grad))}" title="${esc(cell.hourLabel)} WIB · ${esc(cell.label)}${cell.changed ? " · berubah" : ""}"></span>`;
+      })
+      .join("");
+    const firstHour = cells.length ? cells[0].hourLabel : "00.00";
+    const lastHour = cells.length ? cells[cells.length - 1].hourLabel : "00.00";
+
+    return `<section class="sky-card" id="passportSkyCard" aria-label="Kartu Langit">
+      <span class="panel-label">KARTU LANGIT</span>
+      <div class="sky-card-head">
+        ${skyBoxHtml(grad)}
+        <div class="sky-card-title">
+          <strong>${esc(skyTitle)}</strong>
+          <span>${esc(idText)} · ${esc(categoryText)}</span>
+        </div>
+      </div>
+      <div class="sky-card-facts">
+        <span>Jam game <b>${esc(jamText)}</b></span>
+        <span>Angin <b>${esc(windText)}</b></span>
+        <span>Pemain <b>${esc(intFmt(players))}</b>${ukuranText ? ` · ≈ ${esc(ukuranText)}` : ""}</span>
+      </div>
+      <p class="sky-card-story">${esc(storyText)}</p>
+      <div class="sky-strip-legend">
+        <span class="panel-label">STRIP 24 JAM · ${esc(firstHour)}–${esc(lastHour)} WIB</span>
+        <span>${recorded}/24 jam terekam${holes ? ` · ${holes} jam tidak terekam` : ""}</span>
+        <span><i aria-hidden="true"></i>bolong bergaris = tidak terekam</span>
+      </div>
+      <div class="sky-strip" role="img" aria-label="Strip 24 jam perubahan langit: ${recorded} jam terekam, ${holes} jam tidak terekam">${cellsHtml}</div>
+    </section>`;
   }
 
   function safeWebLink(raw) {
@@ -225,15 +427,16 @@
       server.logoUrl && /^https?:\/\//i.test(server.logoUrl)
         ? `<img src="${esc(server.logoUrl)}" alt="Logo ${esc(server.hostname)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
         : `<span>${esc(code)}</span>`;
+    const recordUkuran = ukuranOf(server.recordPeak);
     const facts = [
-      ["Kode", code],
-      ["Umur terdaftar", `${ageText(server.createdAtTs, nowSeconds)}${server.createdAt ? ` · sejak ${wibParts(server.createdAtTs).dateLabel}` : ""}`],
-      ["Mesin", server.version || "Tidak dilaporkan"],
-      ["Jam kota", clockText],
-      ["Cuaca favorit", favWeather],
-      ["Jam bangun", wakeText],
-      ["Record", `${intFmt(server.recordPeak)} pemain · ${recordDate}`],
-      ["Rank sekarang", `#${intFmt(server.rank)} · ${intFmt(nowInfo.onlinePlayers)} pemain`],
+      ["Kode", code, ""],
+      ["Umur terdaftar", `${ageText(server.createdAtTs, nowSeconds)}${server.createdAt ? ` · sejak ${wibParts(server.createdAtTs).dateLabel}` : ""}`, ""],
+      ["Mesin", server.version || "Tidak dilaporkan", ""],
+      ["Jam kota", clockText, ""],
+      ["Cuaca favorit", favWeather, ""],
+      ["Jam bangun", wakeText, ""],
+      ["Record", `${intFmt(server.recordPeak)} pemain · ${recordDate}`, recordUkuran ? `≈ ${recordUkuran}` : ""],
+      ["Rank sekarang", `#${intFmt(server.rank)} · ${intFmt(nowInfo.onlinePlayers)} pemain`, ""],
     ];
     view.innerHTML = `
       <div class="passport-card">
@@ -248,8 +451,9 @@
           </div>
         </div>
         <div class="passport-facts">
-          ${facts.map(([label, value]) => `<div class="passport-fact"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}
+          ${facts.map(([label, value, hint]) => `<div class="passport-fact"><span>${esc(label)}</span><strong>${esc(value)}</strong>${hint ? `<span class="fact-hint">${esc(hint)}</span>` : ""}</div>`).join("")}
         </div>
+        ${renderSkyCard(server, nowSeconds)}
         <div>
           <span class="panel-label">LENCANA (${badges.length})</span>
           <div class="passport-badges" id="passportBadges">${badgeChipsHtml(badges, state.selectedBadge)}</div>
@@ -331,6 +535,9 @@
       view.innerHTML = '<section class="panel passport-card"><p class="world-empty">Memuat paspor server…</p></section>';
     }
     loadProfile(false).then(() => {
+      if (state.activeServer === serverId) renderPassport();
+    });
+    loadSkyRows().then(() => {
       if (state.activeServer === serverId) renderPassport();
     });
   }
@@ -462,7 +669,7 @@
     const stats = [
       ["RECORD", intFmt(server.recordPeak)],
       ["PEMAIN SEKARANG", intFmt(server.now ? server.now.onlinePlayers : 0)],
-      ["HUJAN", formatRainText(server)],
+      ["BADAI PETIR", formatRainText(server)],
     ];
     const boxW = (W - 140 - 32) / 3;
     stats.forEach(([label, value], i) => {
@@ -625,7 +832,7 @@
     const cells = [
       ["TOP NAIK", topRiser ? `${esc(topRiser.server.hostname)}<br><b>+${pct1(topRiser.deltaPct)}%</b> (${pct1(topRiser.first.avg)} → ${pct1(topRiser.last.avg)} pemain)` : "Belum cukup data mingguan."],
       ["RECORD BARU", topRecord ? `${esc(topRecord.hostname)}<br><b>${intFmt(topRecord.recordPeak)} pemain</b> · ${wibParts(topRecord.recordTs).dateLabel}` : "Belum ada record baru minggu ini."],
-      ["HUJAN TERBANYAK", topRain ? `${esc(topRain.server.hostname)}<br><b>${intFmt(topRain.rainMinutes)} menit hujan</b> minggu ini` : "Belum ada hujan terekam minggu ini."],
+      ["BADAI PETIR TERBANYAK", topRain ? `${esc(topRain.server.hostname)}<br><b>${intFmt(topRain.rainMinutes)} menit badai petir</b> minggu ini` : "Belum ada badai petir terekam minggu ini."],
       ["SERVER HIDUP LAGI", revived ? `${esc(revived.server.hostname)}<br><b>${pct1(revived.minDay.avg)} → ${pct1(revived.last.avg)} pemain</b>` : "Belum ada server yang hidup lagi minggu ini."],
     ];
     box.innerHTML = `
@@ -721,6 +928,7 @@
     loadProfile(false).then(() => {
       renderRecap();
     });
+    loadSkyRows();
   }
 
   const api = {
@@ -730,6 +938,8 @@
     weatherName,
     daysBetween,
     drawShareCard,
+    buildSkyStrip,
+    renderSkyCard,
     open,
     close,
     applyHash,

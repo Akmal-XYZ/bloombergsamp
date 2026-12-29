@@ -3,9 +3,23 @@
   "use strict";
 
   const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
+  const Story = root.SampStory || (typeof require === "function" ? require("./story.js") : null);
   const EVENT_RE = /\b(event|christmas|xmas|winter|musim dingin|exp|open beta|new era|season)\b/i;
   const WEATHER_HELP = "Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain.";
   const RARE_CATEGORIES = ["kabut", "pasir", "interior", "luar", "kiamat"];
+  const CATEGORY_LABEL = {
+    cerah: "Cerah",
+    berasap: "Berasap",
+    mendung: "Mendung",
+    badai: "Badai petir",
+    kabut: "Kabut",
+    panas: "Panas",
+    pasir: "Badai pasir",
+    interior: "Interior",
+    luar: "Langit luar",
+    kiamat: "Langit kiamat",
+  };
+  const ALERT_CATEGORIES = ["kiamat", "pasir", "badai", "kabut", "luar", "interior"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
   function num(value, fallback) {
@@ -85,6 +99,33 @@
     return RARE_CATEGORIES.includes(weatherGroup(value));
   }
 
+  function skyInfo(value) {
+    return Sky && typeof Sky.info === "function" ? Sky.info(value) : null;
+  }
+
+  function categoryLabel(key) {
+    return CATEGORY_LABEL[key] || "Langit";
+  }
+
+  function ukuranOf(n) {
+    return Sky && typeof Sky.ukuran === "function" ? Sky.ukuran(n) || "" : "";
+  }
+
+  function gameHourOf(worldtime) {
+    if (!Sky || typeof Sky.parseHour !== "function") return null;
+    const parsed = Sky.parseHour(worldtime);
+    if (!parsed) return null;
+    const hour = Number(String(parsed).slice(0, 2));
+    return Number.isFinite(hour) ? hour : null;
+  }
+
+  function shortCode(server) {
+    if (server && server.code) return String(server.code);
+    const host = String((server && server.hostname) || (server && server.id) || "Server");
+    const first = host.replace(/\[[^\]]*\]/g, " ").trim().split(/[\s|:#/\-]+/).filter(Boolean)[0] || "Server";
+    return first.slice(0, 6).toUpperCase();
+  }
+
   function normalizeTags(value) {
     if (Array.isArray(value)) return value.map((item) => String(item || "").trim()).filter(Boolean);
     if (typeof value === "string" && value.trim()) {
@@ -154,6 +195,7 @@
       story: String(d.story || ""),
       help: String(d.help || ""),
       list: Array.isArray(d.list) ? d.list.slice(0, 5) : [],
+      alerts: Array.isArray(d.alerts) ? d.alerts : [],
       note: d.note ? String(d.note) : "",
       wide: Boolean(d.wide),
     };
@@ -300,46 +342,204 @@
   }
 
   // ================= A. CUACA ISSG =================
+  function stationSnapshot(profile) {
+    const latest = profile.latest || {};
+    const counts = new Map();
+    const add = (cat, servers, players) => {
+      if (!cat) return;
+      if (!counts.has(cat)) counts.set(cat, { key: cat, label: categoryLabel(cat), servers: 0, players: 0 });
+      const g = counts.get(cat);
+      g.servers += num(servers);
+      g.players += num(players);
+    };
+    const weatherMap = latest.weather && typeof latest.weather === "object" ? latest.weather : {};
+    const weatherKeys = Object.keys(weatherMap).filter((key) => weatherMap[key] && typeof weatherMap[key] === "object");
+    if (weatherKeys.length) {
+      weatherKeys.forEach((rawId) => {
+        const item = weatherMap[rawId] || {};
+        const info = skyInfo(rawId);
+        if (info) add(info.kategori, item.servers, item.players);
+      });
+    } else {
+      (profile.servers || []).forEach((server) => {
+        const now = server && server.now;
+        if (!now) return;
+        const info = skyInfo(now.weather);
+        if (!info) return;
+        add(info.kategori, 1, now.onlinePlayers);
+      });
+    }
+    let totalServers = 0;
+    let totalPlayers = 0;
+    counts.forEach((g) => {
+      totalServers += g.servers;
+      totalPlayers += g.players;
+    });
+    const merged = new Map();
+    counts.forEach((g, key) => {
+      const group = key === "interior" ? "luar" : key;
+      if (!merged.has(group)) merged.set(group, { key: group, label: categoryLabel(group), servers: 0, players: 0 });
+      const m = merged.get(group);
+      m.servers += g.servers;
+      m.players += g.players;
+    });
+    const priority = ["kiamat", "pasir", "badai", "kabut", "luar"];
+    const present = priority.filter((key) => merged.has(key) && merged.get(key).servers > 0);
+    const alerts = [];
+    (profile.servers || []).forEach((server) => {
+      const now = server && server.now;
+      if (!now) return;
+      const info = skyInfo(now.weather);
+      if (!info || !ALERT_CATEGORIES.includes(info.kategori)) return;
+      alerts.push({
+        id: server.id || "",
+        name: serverLabel(server),
+        code: shortCode(server),
+        skyName: info.nama,
+        skyId: info.id,
+        category: info.kategori === "interior" ? "luar" : info.kategori,
+        realCategory: info.kategori,
+        grad: info.grad || "",
+        players: num(now.onlinePlayers),
+        playersText: `${fmtInt(num(now.onlinePlayers))} pemain`,
+      });
+    });
+    alerts.sort((a, b) => b.players - a.players || a.name.localeCompare(b.name));
+    const cerahPlayers = (counts.get("cerah") || { players: 0 }).players;
+    const sentences = [];
+    if (!present.length) {
+      const text = serverStory(null, "renderStation", { ada: "tenang", p: 0 }, { cerahP: fmtInt(cerahPlayers), srv: "0", p: "0", s: "" });
+      sentences.push(text || "Siaran langit: aman. Tidak ada server yang disetel badai, pasir, atau kabut saat ini.");
+    } else {
+      present.slice(0, 3).forEach((key) => {
+        const group = merged.get(key);
+        const busiest = alerts.find((item) => item.category === key) || null;
+        const text = serverStory(
+          null,
+          "renderStation",
+          { ada: key, p: group.players },
+          { srv: fmtInt(group.servers), p: fmtInt(group.players), s: busiest ? busiest.code : "", cerahP: fmtInt(cerahPlayers) }
+        );
+        if (text) sentences.push(text);
+      });
+      if (!sentences.length) sentences.push("Siaran langit: ada server dengan langit khusus saat ini.");
+    }
+    const primary = present.length ? merged.get(present[0]) : null;
+    return { counts, merged, present, sentences, alerts, totalServers, totalPlayers, primary };
+  }
+
+  function siaranLangitCard(profile) {
+    const title = "SIARAN LANGIT";
+    const help = `${WEATHER_HELP} Dari snapshot terbaru: jumlah server dan pemain per kategori langit, lalu daftar server yang sedang badai petir, badai pasir, kabut, langit luar, atau kiamat (termasuk yang 0 pemain).`;
+    const latest = profile.latest || {};
+    const snap = stationSnapshot(profile);
+    const weatherMap = latest.weather && typeof latest.weather === "object" ? latest.weather : {};
+    if (!snap.totalServers && !Object.keys(weatherMap).length) {
+      return progressCard("siaranLangit", title, fail(0, 1, "snapshot"), "Belum ada snapshot langit terbaru.", help);
+    }
+    const primary = snap.primary;
+    const big = primary
+      ? `${fmtInt(primary.servers)} server ${categoryLabel(primary.key).toLowerCase()}`
+      : `${fmtInt(snap.totalServers)} server berlangit normal`;
+    const list = Array.from(snap.counts.values())
+      .sort((a, b) => b.players - a.players || b.servers - a.servers)
+      .slice(0, 5)
+      .map((g) => ({
+        name: categoryLabel(g.key),
+        value: `${fmtInt(g.players)} pemain · ${fmtInt(g.servers)} server`,
+      }));
+    const totalKnown = num(latest.serverCount);
+    const srvText = totalKnown > snap.totalServers ? `${fmtInt(snap.totalServers)} dari ${fmtInt(totalKnown)}` : `${fmtInt(snap.totalServers)}`;
+    return makeCard("siaranLangit", title, {
+      big,
+      note: `${srvText} server · ${fmtInt(snap.totalPlayers)} pemain di snapshot terbaru`,
+      story: snap.sentences.join(" "),
+      help,
+      list,
+      alerts: snap.alerts,
+      wide: true,
+    });
+  }
+
+  function pabrikCard(profile) {
+    const title = "SETELAN PABRIK";
+    const help = `${WEATHER_HELP} Server yang di snapshot terbaru memakai cuaca 10 (Cerah Las Venturas) dan jam game 12.00. Itu setelan bawaan open.mp. Kita tidak tahu apakah setelan itu belum diubah atau memang sengaja.`;
+    const latest = profile.latest || {};
+    const servers = (profile.servers || []).filter((s) => s && typeof s === "object");
+    const totalServers = num(latest.serverCount) || servers.length;
+    if (!totalServers) {
+      return progressCard("setelanPabrik", title, fail(0, 1, "server"), "Belum ada daftar server di snapshot terbaru.", help);
+    }
+    const pabrik = servers
+      .filter((s) => {
+        const now = s.now || {};
+        const idText = String(now.weather == null ? "" : now.weather).trim();
+        const info = skyInfo(idText);
+        return info && info.id === 10 && gameHourOf(now.worldtime) === 12;
+      })
+      .map((s) => ({
+        server: s,
+        players: num(s.now && s.now.onlinePlayers),
+        avg: num(s.summary && s.summary.avg),
+      }))
+      .sort((a, b) => b.players - a.players || b.avg - a.avg);
+    const lowAvg = pabrik.filter((item) => item.avg < 1).length;
+    const uncertain = "Kita tidak tahu apakah setelan bawaan itu belum diubah atau memang sengaja.";
+    let story;
+    if (pabrik.length) {
+      const top = pabrik[0];
+      const text = serverStory(top.server, "renderPabrik", { p: top.players }, { s: shortCode(top.server), p: fmtInt(top.players) });
+      story = `${text || `${shortCode(top.server)} masih memakai setelan bawaan (cuaca 10, jam 12), ditemani ${fmtInt(top.players)} pemain.`} ${uncertain}`;
+    } else {
+      story = `Dari ${fmtInt(totalServers)} server di snapshot terbaru, tidak ada yang memakai setelan bawaan cuaca 10 dan jam 12. ${uncertain}`;
+    }
+    const list = pabrik.slice(0, 5).map((item) => ({
+      id: item.server.id,
+      name: serverLabel(item.server),
+      value: `${fmtInt(item.players)} pemain · rata-rata ${fmt1(item.avg, 1)}`,
+    }));
+    return makeCard("setelanPabrik", title, {
+      big: `${fmtInt(pabrik.length)} dari ${fmtInt(totalServers)} server`,
+      note: pabrik.length
+        ? `${fmtInt(lowAvg)} di antaranya rata-rata di bawah 1 pemain`
+        : "cuaca 10 + jam 12 = setelan bawaan open.mp",
+      story,
+      help,
+      list,
+    });
+  }
+
   function forecastCard(profile, nowSeconds) {
     const title = "PRAKIRAAN ISSG";
     const latest = profile.latest || {};
     const totalPlayers = num(latest.totalPlayers);
     const weather = latest.weather && typeof latest.weather === "object" ? latest.weather : {};
-    const totalServers = num(latest.serverCount) || Object.values(weather).reduce((s, w) => s + num(w.servers), 0);
+    const totalServers = num(latest.serverCount) || Object.values(weather).reduce((s, w) => s + num(w && w.servers), 0);
     if (!totalPlayers || !Object.keys(weather).length) {
-      return progressCard("prakiraan", title, fail(0, 1, "snapshot"), "Belum ada snapshot cuaca terbaru.", WEATHER_HELP);
+      return progressCard("prakiraan", title, fail(0, 1, "snapshot"), "Belum ada snapshot langit terbaru.", WEATHER_HELP);
     }
     const groups = new Map();
     let knownPlayers = 0;
-    let knownServers = 0;
     Object.keys(weather).forEach((rawId) => {
       const item = weather[rawId] || {};
       const key = weatherGroup(rawId);
       const players = num(item.players);
       const servers = num(item.servers);
       knownPlayers += players;
-      knownServers += servers;
-      if (!groups.has(key)) groups.set(key, { key, label: weatherGroupLabel(key), players: 0, servers: 0 });
+      if (!groups.has(key)) groups.set(key, { key, label: categoryLabel(key), players: 0, servers: 0 });
       const g = groups.get(key);
       g.players += players;
       g.servers += servers;
     });
-    const rainItem = groups.get("hujan") || { players: 0, servers: 0 };
-    const rainShare = knownPlayers > 0 ? (rainItem.players / knownPlayers) * 100 : 0;
-    const dryShare = Math.max(0, 100 - rainShare);
+    const stormItem = groups.get("badai") || { players: 0, servers: 0 };
+    const stormShare = knownPlayers > 0 ? (stormItem.players / knownPlayers) * 100 : 0;
+    const dryShare = Math.max(0, 100 - stormShare);
     const dryText = fmt1(dryShare, 1);
-    const story =
-      serverStory(null, "renderWeather", { scope: "issg", rainPct: rainShare }, {
-        s: "ISSG",
-        scope: "issg",
-        pct: dryText,
-        rain: fmt1(rainShare, 1),
-        n: fmtInt(rainItem.players),
-        days: num(profile.meta && profile.meta.days),
-      }) ||
-      (rainShare <= 1
-        ? `Prakiraan ISSG: ${dryText}% pemain tidak kehujanan. Hujan cuma dirasakan ${fmtInt(rainItem.players)} pemain.`
-        : `${fmt1(rainShare, 1)}% pemain ISSG sedang kehujanan (${fmtInt(rainItem.players)} pemain).`);
+    const snap = stationSnapshot(profile);
+    const story = snap.sentences.join(" ") ||
+      (stormShare <= 1
+        ? `${dryText}% pemain ada di server di luar langit badai petir. Badai petir cuma di ${fmtInt(stormItem.servers)} server (${fmtInt(stormItem.players)} pemain).`
+        : `${fmt1(stormShare, 1)}% pemain ISSG ada di server berlangit badai petir (${fmtInt(stormItem.players)} pemain).`);
     const list = Array.from(groups.values())
       .sort((a, b) => b.players - a.players)
       .slice(0, 5)
@@ -348,44 +548,34 @@
         value: `${fmtInt(g.players)} pemain · ${fmtInt(g.servers)} server · ${fmt1(knownPlayers ? (g.players / knownPlayers) * 100 : 0)}%`,
       }));
     return makeCard("prakiraan", title, {
-      big: `${dryText}% pemain tidak kehujanan`,
+      big: `${dryText}% pemain di luar badai petir`,
       story,
-      help: `${WEATHER_HELP} Dihitung dari snapshot terbaru: porsi pemain di server dengan cuaca hujan (ID 8/16) dibanding total pemain.`,
+      help: `${WEATHER_HELP} Dihitung dari snapshot terbaru: porsi pemain di server dengan langit badai petir (ID 8/16) dibanding total pemain.`,
       list,
     });
   }
 
   function rainIndexCard(profile) {
-    const title = "INDEKS HUJAN PER SERVER";
-    const help = `${WEATHER_HELP} Indeks = menit hujan (ID 8/16) dibagi total menit cuaca yang terekam. Backfill dari agg60 ditandai perkiraan dan tetap dihitung.`;
+    const title = "INDEKS BADAI PETIR PER SERVER";
+    const help = `${WEATHER_HELP} Indeks = menit langit badai petir (ID 8/16) dibagi total menit langit yang terekam. Backfill dari agg60 ditandai perkiraan dan tetap dihitung.`;
     const issg = profile.issg || {};
     if (!(num(issg.recordedMinutes) > 0)) {
-      return progressCard("indeksHujan", title, fail(0, 1, "menit cuaca"), "Belum ada menit cuaca yang terekam.", help);
+      return progressCard("indeksHujan", title, fail(0, 1, "menit langit"), "Belum ada menit langit yang terekam.", help);
     }
     const servers = (profile.servers || []).filter(
       (s) => s.summary && num(s.summary.recordedMinutes) > 0 && s.summary.rainPct !== null && s.summary.rainPct !== undefined
     );
     if (!servers.length) {
-      return progressCard("indeksHujan", title, fail(0, 1, "menit cuaca"), "Belum ada menit cuaca per server.", help);
+      return progressCard("indeksHujan", title, fail(0, 1, "menit langit"), "Belum ada menit langit per server.", help);
     }
     servers.sort((a, b) => num(b.summary.rainPct) - num(a.summary.rainPct) || num(b.summary.recordedMinutes) - num(a.summary.recordedMinutes));
     const top = servers[0];
     const topPct = num(top.summary.rainPct);
     const days = num(issg.days);
-    const topStory =
-      topPct > 0
-        ? serverStory(top, "renderWeather", { rainPct: topPct, days }, {
-            s: serverLabel(top),
-            rain: fmt1(topPct, 1),
-            days,
-            pct: fmt1(100 - topPct, 1),
-            n: fmtInt(top.now ? top.now.onlinePlayers : 0),
-          })
-        : null;
     const story =
       topPct > 0
-        ? topStory || `Indeks hujan tertinggi: ${serverLabel(top)}, ${fmt1(topPct, 1)}% waktu terekam hujan.`
-        : `Belum ada hujan terekam di server mana pun dari ${fmtInt(issg.recordedMinutes)} menit cuaca (${fmtInt(days)} hari rekaman).`;
+        ? `Indeks badai petir tertinggi: ${serverLabel(top)}, ${fmt1(topPct, 1)}% waktu terekam berlangit badai petir.`
+        : `Belum ada langit badai petir terekam di server mana pun dari ${fmtInt(issg.recordedMinutes)} menit langit (${fmtInt(days)} hari rekaman).`;
     return makeCard("indeksHujan", title, {
       big: `${fmt1(topPct, 1)}%`,
       note: `${serverLabel(top)} · ${fmtInt(top.summary.recordedMinutes)} menit rekaman`,
@@ -397,18 +587,18 @@
 
   function dryStreakCard(profile) {
     const title = "KEMARAU ABADI";
-    const help = "Server dengan 0% hujan selama minimal 7 hari rekaman cuaca. Kurang dari 7 hari belum dihitung kering, baru dikumpulin.";
+    const help = "Server dengan 0% langit badai petir selama minimal 7 hari rekaman langit. Kurang dari 7 hari belum dihitung kering, baru dikumpulin.";
     const servers = (profile.servers || []).filter((s) => s.summary && num(s.summary.recordedMinutes) > 0);
     const maxDays = servers.reduce((max, s) => Math.max(max, num(s.summary.days)), 0);
     if (maxDays < 7) {
-      return progressCard("kemarau", title, fail(maxDays, 7, "hari"), "Kemarau abadi butuh minimal 7 hari rekaman cuaca per server.", help);
+      return progressCard("kemarau", title, fail(maxDays, 7, "hari"), "Kemarau abadi butuh minimal 7 hari rekaman langit per server.", help);
     }
     const dry = servers
       .filter((s) => num(s.summary.days) >= 7 && s.summary.rainPct === 0)
       .sort((a, b) => num(b.summary.recordedMinutes) - num(a.summary.recordedMinutes));
     const eligible = servers.filter((s) => num(s.summary.days) >= 7);
     const story = dry.length
-      ? `${dry.length} dari ${eligible.length} server dengan >=7 hari rekaman belum pernah terekam hujan. ${serverLabel(dry[0])} paling lama: ${fmtInt(dry[0].summary.recordedMinutes)} menit cuaca tanpa hujan.`
+      ? `${dry.length} dari ${eligible.length} server dengan >=7 hari rekaman belum pernah terekam berlangit badai petir. ${serverLabel(dry[0])} paling lama: ${fmtInt(dry[0].summary.recordedMinutes)} menit langit tanpa badai petir.`
       : `Belum ada server yang kering total dari ${eligible.length} server dengan >=7 hari rekaman.`;
     return makeCard("kemarau", title, {
       big: `${fmtInt(dry.length)} server`,
@@ -420,12 +610,12 @@
 
   function favoriteWeatherCard(profile) {
     const title = "CUACA FAVORIT ISSG";
-    const help = `${WEATHER_HELP} Dihitung dari total menit cuaca semua server, bukan dari jumlah server.`;
+    const help = `${WEATHER_HELP} Dihitung dari total menit langit semua server, bukan dari jumlah server.`;
     const issg = profile.issg || {};
     const wx = issg.wx && typeof issg.wx === "object" ? issg.wx : {};
     const total = Object.values(wx).reduce((s, v) => s + num(v), 0);
     if (!(total > 0)) {
-      return progressCard("cuacaFavorit", title, fail(0, 1, "menit cuaca"), "Belum ada menit cuaca yang terekam.", help);
+      return progressCard("cuacaFavorit", title, fail(0, 1, "menit langit"), "Belum ada menit langit yang terekam.", help);
     }
     const entries = Object.keys(wx)
       .map((id) => ({ id, minutes: num(wx[id]) }))
@@ -433,14 +623,15 @@
       .sort((a, b) => b.minutes - a.minutes);
     const top = entries[0];
     const pct = (top.minutes / total) * 100;
-    const story = `Cuaca favorit ISSG: ${weatherName(top.id)} (ID ${top.id}), ${fmt1(pct, 1)}% dari ${fmtInt(total)} menit cuaca yang terekam selama ${fmtInt(num(issg.days))} hari.`;
+    const topName = weatherName(top.id);
+    const story = `Langit favorit ISSG: ${topName} (ID ${top.id}, ${categoryLabel(weatherGroup(top.id))}), ${fmt1(pct, 1)}% dari ${fmtInt(total)} menit langit yang terekam selama ${fmtInt(num(issg.days))} hari.`;
     const list = entries.slice(0, 5).map((item) => ({
       name: weatherName(item.id),
       value: `${fmt1((item.minutes / total) * 100, 1)}% · ${fmtInt(item.minutes)} mnt`,
     }));
     return makeCard("cuacaFavorit", title, {
-      big: weatherName(top.id),
-      note: `ID ${top.id} · ${fmt1(pct, 1)}% menit cuaca`,
+      big: topName,
+      note: `ID ${top.id} · ${categoryLabel(weatherGroup(top.id))} · ${fmt1(pct, 1)}% menit langit`,
       story,
       help,
       list,
@@ -449,11 +640,11 @@
 
   function frozenSkyCard(profile) {
     const title = "LANGIT BEKU vs DINAMIS";
-    const help = `${WEATHER_HELP} Langit beku = satu ID cuaca terus selama >=3 hari rekaman (0 perubahan). Langit dinamis = jumlah perubahan cuaca dibagi hari rekaman.`;
+    const help = `${WEATHER_HELP} Langit beku = satu ID langit terus selama >=3 hari rekaman (0 perubahan). Langit dinamis = jumlah perubahan langit dibagi hari rekaman.`;
     const servers = (profile.servers || []).filter((s) => s.summary && num(s.summary.recordedMinutes) > 0);
     const maxDays = servers.reduce((max, s) => Math.max(max, num(s.summary.days)), 0);
     if (maxDays < 3) {
-      return progressCard("langitBeku", title, fail(maxDays, 3, "hari"), "Label langit beku butuh minimal 3 hari rekaman cuaca.", help);
+      return progressCard("langitBeku", title, fail(maxDays, 3, "hari"), "Label langit beku butuh minimal 3 hari rekaman langit.", help);
     }
     const withDays = servers.filter((s) => num(s.summary.days) >= 3);
     const frozen = withDays.filter((s) => {
@@ -466,8 +657,8 @@
       .sort((a, b) => b.rate - a.rate);
     const topDyn = dynamic[0];
     const story = topDyn && topDyn.rate > 0
-      ? `${frozen.length} dari ${withDays.length} server berlangit beku (satu cuaca, >=3 hari). Paling dinamis: ${serverLabel(topDyn.server)}, ${fmt1(topDyn.rate, 2)} perubahan cuaca per hari rekaman.`
-      : `Belum ada perubahan cuaca yang terekam; ${frozen.length} dari ${withDays.length} server berlangit beku selama >=3 hari.`;
+      ? `${frozen.length} dari ${withDays.length} server berlangit beku (satu ID langit, >=3 hari). Paling dinamis: ${serverLabel(topDyn.server)}, ${fmt1(topDyn.rate, 2)} perubahan langit per hari rekaman.`
+      : `Belum ada perubahan langit yang terekam; ${frozen.length} dari ${withDays.length} server berlangit beku selama >=3 hari.`;
     return makeCard("langitBeku", title, {
       big: `${fmtInt(frozen.length)} server langit beku`,
       note: topDyn ? `Paling dinamis: ${serverLabel(topDyn.server)} (${fmt1(topDyn.rate, 2)}/hari)` : "",
@@ -483,10 +674,10 @@
 
   function rareSkyCard(profile) {
     const title = "LANGIT LANGKA";
-    const help = `${WEATHER_HELP} Langit langka = kabut (ID 9), badai pasir (ID 19), atau ID >= 23. Dihitung dari menit cuaca yang terekam.`;
+    const help = `${WEATHER_HELP} Langit langka = kategori kabut, pasir, interior, luar, atau kiamat di sky.js (mis. kabut ID 9, badai pasir ID 19, atau ID di luar standar). Dihitung dari menit langit yang terekam.`;
     const issg = profile.issg || {};
     if (!(num(issg.recordedMinutes) > 0)) {
-      return progressCard("langitLangka", title, fail(0, 1, "menit cuaca"), "Belum ada menit cuaca yang terekam.", help);
+      return progressCard("langitLangka", title, fail(0, 1, "menit langit"), "Belum ada menit langit yang terekam.", help);
     }
     const servers = (profile.servers || []).filter((s) => s.summary && num(s.summary.recordedMinutes) > 0);
     const rows = servers
@@ -503,11 +694,11 @@
     const top = rows.find((item) => item.minutes > 0);
     const totalRec = num(issg.recordedMinutes);
     const story = top
-      ? `${fmtInt(totalRare)} menit langit langka terekam dari ${fmtInt(totalRec)} menit cuaca. Terbanyak: ${serverLabel(top.server)}, ${fmtInt(top.minutes)} menit.`
-      : `Belum ada kabut, badai pasir, atau ID >= 23 dari ${fmtInt(totalRec)} menit cuaca yang terekam.`;
+      ? `${fmtInt(totalRare)} menit langit langka terekam dari ${fmtInt(totalRec)} menit langit. Terbanyak: ${serverLabel(top.server)}, ${fmtInt(top.minutes)} menit.`
+      : `Belum ada langit kategori kabut, pasir, interior, luar, atau kiamat dari ${fmtInt(totalRec)} menit langit yang terekam.`;
     return makeCard("langitLangka", title, {
       big: `${fmtInt(totalRare)} menit`,
-      note: `dari ${fmtInt(totalRec)} menit cuaca · ${fmt1(totalRec ? (totalRare / totalRec) * 100 : 0, 2)}%`,
+      note: `dari ${fmtInt(totalRec)} menit langit · ${fmt1(totalRec ? (totalRare / totalRec) * 100 : 0, 2)}%`,
       story,
       help,
       list: rows
@@ -522,8 +713,8 @@
   }
 
   function rainEffectCard(profile) {
-    const title = "EFEK HUJAN";
-    const help = `${WEATHER_HELP} Membandingkan rata-rata pemain saat hujan vs tidak hujan HANYA pada jam WIB yang sama. Syarat: minimal 14 hari rekaman dan 10 jam hujan. Ini korelasi, bukan sebab-akibat.`;
+    const title = "EFEK BADAI PETIR";
+    const help = `${WEATHER_HELP} Membandingkan rata-rata pemain saat langit badai petir vs tidak badai petir HANYA pada jam WIB yang sama. Syarat: minimal 14 hari rekaman dan 10 jam badai petir. Ini korelasi, bukan sebab-akibat.`;
     const metaDays = num(profile.meta && profile.meta.days);
     const hourly = profile._hourly instanceof Map ? profile._hourly : buildHourly(profile._rows || []);
     let maxRainHours = 0;
@@ -561,13 +752,13 @@
       eligible.push({ id, rainHours: rainRows.length, matchedHours, pct });
     });
     if (metaDays < 14) {
-      return progressCard("efekHujan", title, fail(metaDays, 14, "hari"), "Efek hujan butuh minimal 14 hari rekaman untuk dibandingkan adil.", help);
+      return progressCard("efekHujan", title, fail(metaDays, 14, "hari"), "Efek badai petir butuh minimal 14 hari rekaman untuk dibandingkan adil.", help);
     }
     if (maxRainHours < 10) {
-      return progressCard("efekHujan", title, fail(maxRainHours, 10, "jam hujan"), "Efek hujan butuh minimal 10 jam hujan terekam.", help);
+      return progressCard("efekHujan", title, fail(maxRainHours, 10, "jam badai petir"), "Efek badai petir butuh minimal 10 jam langit badai petir terekam.", help);
     }
     if (!eligible.length) {
-      return progressCard("efekHujan", title, fail(0, 1, "server dengan jam pembanding"), "Data hujan sudah ada, tapi belum ada jam WIB yang punya pembanding hujan vs tidak hujan di server yang sama.", help);
+      return progressCard("efekHujan", title, fail(0, 1, "server dengan jam pembanding"), "Data badai petir sudah ada, tapi belum ada jam WIB yang punya pembanding badai petir vs tidak di server yang sama.", help);
     }
     eligible.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
     const byId = new Map((profile.servers || []).map((s) => [s.id, s]));
@@ -576,8 +767,8 @@
     const direction = top.pct > 0 ? "lebih tinggi" : top.pct < 0 ? "lebih rendah" : "sama";
     const story =
       top.pct === 0
-        ? `Rata-rata pemain ${serverLabel(topServer)} saat hujan sama dengan saat tidak hujan di jam WIB yang sama (${top.matchedHours} jam pembanding). Kebetulan atau bukan, belum pasti.`
-        : `Rata-rata pemain ${serverLabel(topServer)} saat hujan ${fmt1(Math.abs(top.pct), 1)}% ${direction} dibanding tidak hujan di jam WIB yang sama (${top.matchedHours} jam pembanding). Kebetulan atau bukan, belum pasti.`;
+        ? `Rata-rata pemain ${serverLabel(topServer)} saat langit badai petir sama dengan saat tidak badai petir di jam WIB yang sama (${top.matchedHours} jam pembanding). Kebetulan atau bukan, belum pasti.`
+        : `Rata-rata pemain ${serverLabel(topServer)} saat langit badai petir ${fmt1(Math.abs(top.pct), 1)}% ${direction} dibanding tidak badai petir di jam WIB yang sama (${top.matchedHours} jam pembanding). Kebetulan atau bukan, belum pasti.`;
     return makeCard("efekHujan", title, {
       big: signPct(top.pct, 1),
       note: `${serverLabel(topServer)} · ${top.matchedHours} jam WIB pembanding`,
@@ -588,7 +779,7 @@
         return {
           id: item.id,
           name: serverLabel(s),
-          value: `${signPct(item.pct, 1)} · ${item.matchedHours} jam · ${fmtInt(item.rainHours)} jam hujan`,
+          value: `${signPct(item.pct, 1)} · ${item.matchedHours} jam · ${fmtInt(item.rainHours)} jam badai petir`,
         };
       }),
     });
@@ -1430,6 +1621,7 @@
     const days = num(meta.days, 0);
     const categories = {
       cuaca: [
+        siaranLangitCard(profile),
         forecastCard(profile, now),
         rainIndexCard(profile),
         dryStreakCard(profile),
@@ -1437,6 +1629,7 @@
         frozenSkyCard(profile),
         rareSkyCard(profile),
         rainEffectCard(profile),
+        pabrikCard(profile),
       ],
       jam: [nightNowCard(profile), clockClassCard(profile)],
       akta: [
@@ -1491,6 +1684,9 @@
     buildHourly,
     computeCategories,
     _internals: {
+      stationSnapshot,
+      siaranLangitCard,
+      pabrikCard,
       forecastCard,
       rainIndexCard,
       dryStreakCard,

@@ -77,6 +77,8 @@
     loading: false,
     bound: false,
     pendingOpenId: null,
+    rows: [],
+    dayStory: null,
   };
 
   function fnv1a(text) {
@@ -803,7 +805,267 @@
     return parts.join(" ");
   }
 
-  function buildKoran(events, profile, nowSeconds) {
+  // ---------- Cerita hari ini (total pemain 24 jam) ----------
+
+  function totalPointsFromRows(rows, nowSeconds) {
+    const byTs = new Map();
+    const from = nowSeconds - 24 * 3600;
+    const to = nowSeconds + 300;
+    (Array.isArray(rows) ? rows : []).forEach((row) => {
+      if (!row) return;
+      const t = Number(row.timestamp);
+      if (!(t > 0) || t < from || t > to) return;
+      const val = Math.max(0, Number(row.onlinePlayers) || 0);
+      byTs.set(t, (byTs.get(t) || 0) + val);
+    });
+    return Array.from(byTs.entries())
+      .map(([t, value]) => ({ t, value }))
+      .sort((a, b) => a.t - b.t);
+  }
+
+  function buildDayStory(rows, nowSeconds) {
+    const now = Number(nowSeconds) || Math.floor(Date.now() / 1000);
+    const points = totalPointsFromRows(rows, now);
+    // Jam terekam = jumlah jam (UTC) yang punya minimal satu sampel dalam 24 jam terakhir.
+    const recordedBuckets = new Set();
+    points.forEach((p) => recordedBuckets.add(Math.floor(p.t / 3600)));
+    const recordedHours = Math.min(24, recordedBuckets.size);
+    if (recordedHours < 20) {
+      const have = Math.max(0, Math.min(19, recordedHours));
+      return {
+        ready: false,
+        hours: recordedHours,
+        needHours: 20,
+        parts: {},
+        sentences: [],
+        text: `Lagi dikumpulin (${have}/20 jam).`,
+        brief: `Lagi dikumpulin (${have}/20 jam).`,
+      };
+    }
+    const spanHours = points.length >= 2 ? (points[points.length - 1].t - points[0].t) / 3600 : 0;
+    const minPoint = points.reduce((min, p) => (p.value < min.value ? p : min), points[0]);
+    const maxPoint = points.reduce((max, p) => (p.value > max.value ? p : max), points[0]);
+    const latest = points[points.length - 1];
+    const before = points.filter((p) => p.t <= latest.t - 3600).pop() || points[0];
+    let arah = "datar";
+    if (before.value > 0) {
+      const change = ((latest.value - before.value) / before.value) * 100;
+      if (change >= 3) arah = "naik";
+      else if (change <= -3) arah = "turun";
+    } else if (latest.value > 0) {
+      arah = "naik";
+    }
+
+    // Kenaikan terbesar dalam 1 jam: rata-rata total per jam WIB.
+    const buckets = new Map();
+    points.forEach((p) => {
+      const key = Math.floor((p.t + 7 * 3600) / 3600);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(p.value);
+    });
+    const hourKeys = Array.from(buckets.keys()).sort((a, b) => a - b);
+    const hourAvgs = hourKeys.map((key) => {
+      const list = buckets.get(key);
+      return { key, avg: list.reduce((s, v) => s + v, 0) / list.length, hour: ((key % 24) + 24) % 24 };
+    });
+    let bestRise = null;
+    let peakAvg = null;
+    hourAvgs.forEach((item) => {
+      if (!peakAvg || item.avg > peakAvg.avg) peakAvg = item;
+    });
+    const hourText = (hour) => `${String(hour).padStart(2, "0")}.00`;
+    if (hourAvgs.length >= 2) {
+      for (let i = 1; i < hourAvgs.length; i += 1) {
+        // Hanya bandingkan jam yang bersebelahan (tanpa lompatan data).
+        if (hourAvgs[i].key - hourAvgs[i - 1].key !== 1) continue;
+        const delta = hourAvgs[i].avg - hourAvgs[i - 1].avg;
+        if (!bestRise || delta > bestRise.delta) {
+          bestRise = { delta, jamWib: hourText(hourAvgs[i].hour) };
+        }
+      }
+    }
+    if (!bestRise || !(bestRise.delta > 0)) {
+      bestRise = { delta: 0, jamWib: hourText(peakAvg ? peakAvg.hour : 0) };
+    }
+
+    const seedBase = `day|${latest.t}|${Math.round(latest.value)}|${points.length}`;
+    const renderPart = (part, facts, data) => {
+      if (!Story || typeof Story.renderDay !== "function") return null;
+      const text = Story.renderDay(facts, data, `${seedBase}|${part}`);
+      return text ? String(text).trim() : null;
+    };
+    const ukuranOf = (n) => (Sky && typeof Sky.ukuran === "function" ? Sky.ukuran(n) || "" : "");
+    const slotOf = (ts) => (Sky && typeof Sky.slot === "function" ? Sky.slot(wibParts(ts).hour) : undefined);
+    const buka = renderPart(
+      "buka",
+      { part: "buka", waktu: slotOf(minPoint.t), p: minPoint.value },
+      { jamWib: jamWibText(minPoint.t), p: intFmt(minPoint.value) }
+    );
+    const naik = renderPart(
+      "naik",
+      { part: "naik" },
+      { jamWib: bestRise.jamWib, d: intFmt(Math.round(bestRise.delta)) }
+    );
+    const puncak = renderPart(
+      "puncak",
+      { part: "puncak", waktu: slotOf(maxPoint.t), p: maxPoint.value },
+      { jamWib: jamWibText(maxPoint.t), p: intFmt(maxPoint.value), ukuran: ukuranOf(maxPoint.value) }
+    );
+    const kini = renderPart(
+      "kini",
+      { part: "kini", arah },
+      { p: intFmt(latest.value) }
+    );
+    const parts = { buka, naik, puncak, kini };
+    const sentences = [buka, naik, puncak, kini].filter(Boolean);
+    const briefParts = [puncak, kini].filter(Boolean);
+    return {
+      ready: true,
+      hours: recordedHours,
+      spanHours,
+      needHours: 20,
+      parts,
+      sentences,
+      text: sentences.join(" "),
+      brief: (briefParts.length ? briefParts : sentences).join(" "),
+      totals: { min: minPoint.value, max: maxPoint.value, now: latest.value, arah },
+    };
+  }
+
+  // ---------- Ringkasan langit untuk Koran (STATION_RULES) ----------
+
+  function countsByCategory(profile) {
+    const counts = new Map();
+    const add = (key, servers, players) => {
+      if (!key) return;
+      const info = { key, servers: 0, players: 0, grad: "", label: key };
+      if (Sky && typeof Sky.info === "function") {
+        const label = categoryLabelOf(key);
+        info.label = label;
+      }
+      if (!counts.has(key)) counts.set(key, info);
+      const g = counts.get(key);
+      g.servers += Number(servers) || 0;
+      g.players += Number(players) || 0;
+    };
+    const latest = profile && profile.latest ? profile.latest : null;
+    const weatherMap = latest && latest.weather && typeof latest.weather === "object" ? latest.weather : null;
+    if (weatherMap && Object.keys(weatherMap).length) {
+      Object.keys(weatherMap).forEach((rawId) => {
+        const item = weatherMap[rawId] || {};
+        const info = skyInfo(rawId);
+        if (!info) return;
+        add(info.kategori, item.servers, item.players);
+      });
+    } else {
+      ((profile && profile.servers) || []).forEach((server) => {
+        const now = server && server.now ? server.now : null;
+        if (!now) return;
+        const info = skyInfo(now.weather);
+        if (!info) return;
+        add(info.kategori, 1, Number(now.onlinePlayers) || 0);
+      });
+    }
+    return counts;
+  }
+
+  function categoryLabelOf(key) {
+    const labels = {
+      cerah: "Cerah",
+      berasap: "Berasap",
+      mendung: "Mendung",
+      badai: "Badai petir",
+      kabut: "Kabut",
+      panas: "Panas",
+      pasir: "Badai pasir",
+      interior: "Interior",
+      luar: "Langit luar",
+      kiamat: "Langit kiamat",
+    };
+    return labels[key] || key || "Langit";
+  }
+
+  function stationSummary(profile) {
+    const counts = countsByCategory(profile);
+    const latest = profile && profile.latest ? profile.latest : null;
+    let totalServers = 0;
+    let totalPlayers = 0;
+    counts.forEach((item) => {
+      totalServers += item.servers;
+      totalPlayers += item.players;
+    });
+    const badai = counts.get("badai") || { servers: 0, players: 0 };
+    const badaiShare = totalPlayers > 0 ? (badai.players / totalPlayers) * 100 : null;
+    let dryPct = badaiShare === null ? null : Math.max(0, Math.min(100, 100 - badaiShare));
+    if (dryPct === null && latest && latest.totalPlayers > 0) {
+      const rainPlayers = Number(latest.rainPlayers) || 0;
+      dryPct = Math.max(0, Math.min(100, 100 - (rainPlayers / Number(latest.totalPlayers)) * 100));
+    }
+    const merged = new Map();
+    counts.forEach((item, key) => {
+      const group = key === "interior" ? "luar" : key;
+      if (!merged.has(group)) merged.set(group, { key: group, label: categoryLabelOf(group), servers: 0, players: 0 });
+      const g = merged.get(group);
+      g.servers += item.servers;
+      g.players += item.players;
+    });
+    const priority = ["kiamat", "pasir", "badai", "kabut", "luar"];
+    const present = priority.filter((key) => merged.has(key) && merged.get(key).servers > 0);
+    const sentences = [];
+    if (!present.length) {
+      const cerah = counts.get("cerah") || { players: 0 };
+      const text = Story && typeof Story.renderStation === "function"
+        ? Story.renderStation({ ada: "tenang", p: 0 }, { cerahP: intFmt(cerah.players), srv: "0", p: "0", s: "" }, `station|tenang|${totalServers}|${totalPlayers}`)
+        : null;
+      sentences.push(text || "Siaran langit: aman. Tidak ada server yang disetel badai, pasir, atau kabut saat ini.");
+    } else {
+      present.slice(0, 3).forEach((key) => {
+        const group = merged.get(key);
+        // Server teramai di kategori ini (dari daftar server, kalau ada).
+        let busiest = null;
+        ((profile && profile.servers) || []).forEach((server) => {
+          const now = server && server.now ? server.now : null;
+          if (!now) return;
+          const info = skyInfo(now.weather);
+          if (!info) return;
+          const cat = info.kategori === "interior" ? "luar" : info.kategori;
+          if (cat !== key) return;
+          const players = Number(now.onlinePlayers) || 0;
+          if (!busiest || players > busiest.players) {
+            busiest = {
+              players,
+              code: server.code || shortServerCode(server, server.id),
+            };
+          }
+        });
+        const facts = { ada: key, p: group.players };
+        const data = {
+          srv: intFmt(group.servers),
+          p: intFmt(group.players),
+          s: busiest ? busiest.code : "",
+          cerahP: intFmt((counts.get("cerah") || { players: 0 }).players),
+        };
+        const text = Story && typeof Story.renderStation === "function"
+          ? Story.renderStation(facts, data, `station|${key}|${group.servers}|${group.players}`)
+          : null;
+        if (text) sentences.push(text);
+      });
+      if (!sentences.length) sentences.push("Siaran langit: ada langit khusus di server, kalimatnya belum siap.");
+    }
+    return {
+      sentences,
+      counts: Array.from(counts.values()).sort((a, b) => b.players - a.players || b.servers - a.servers),
+      merged: Array.from(merged.values()),
+      present,
+      totalServers,
+      totalPlayers,
+      badaiPlayers: badai.players,
+      badaiServers: badai.servers,
+      dryPct,
+    };
+  }
+
+  function buildKoran(events, profile, nowSeconds, rows) {
     const now = Number(nowSeconds) || Math.floor(Date.now() / 1000);
     const wib = wibParts(now);
     const edition = `${wib.dayKey} · ${wib.hour < 12 ? "Pagi 07.00 WIB" : "Malam 21.00 WIB"}`;
@@ -817,11 +1079,19 @@
       items.push(sorted[i]);
     }
     const latest = profile && profile.latest ? profile.latest : null;
-    let forecast = "Belum tersedia: data cuaca masih dikumpulin.";
-    if (latest && latest.serverCount) {
-      const dry = Math.max(0, Math.min(100, 100 - round1(latest.rainPlayerShare || 0)));
-      forecast = `${dry}% pemain tidak kehujanan. Hujan cuma di ${intFmt(latest.rainServers || 0)} server (${intFmt(latest.rainPlayers || 0)} pemain).`;
+    const station = stationSummary(profile || {});
+    let forecast = "Belum tersedia: data langit masih dikumpulin.";
+    let forecastPct = "";
+    if (latest && (latest.serverCount || station.totalServers)) {
+      forecast = station.sentences.join(" ");
+      if (station.dryPct !== null && Number.isFinite(station.dryPct)) {
+        const pct = Math.max(0, Math.min(100, station.dryPct));
+        const digits = pct >= 99.9 && pct < 100 ? 100 : 10;
+        const dryText = (Math.round(pct * digits) / digits).toLocaleString("id-ID");
+        forecastPct = `${dryText}% pemain di luar badai petir`;
+      }
     }
+    const dayStory = rows && rows.length ? buildDayStory(rows, now) : null;
     const birthdays = [];
     ((profile && profile.servers) || []).forEach((server) => {
       if (!server.createdAtTs) return;
@@ -849,7 +1119,8 @@
       `KORAN SA-MP — ${edition}`,
       headline ? `HEADLINE: ${headline.text}` : "Belum ada berita menonjol.",
       ...items.map((item, i) => `${i + 1}. ${item.text}`),
-      `Prakiraan ISSG: ${forecast}`,
+      `Prakiraan ISSG: ${forecast}${forecastPct ? ` (${forecastPct})` : ""}`,
+      dayStory ? `Cerita hari ini: ${dayStory.brief}` : "Cerita hari ini: lagi dikumpulin.",
       birthdays.length
         ? `Ulang tahun: ${birthdays.map((b) => `${b.name} (${b.days === 0 ? "hari ini" : `${b.days} hari lagi`})`).join("; ")}`
         : "Ulang tahun: tidak ada dalam 14 hari ke depan.",
@@ -861,6 +1132,8 @@
       headline,
       items,
       forecast,
+      forecastPct,
+      dayStory,
       birthdays: birthdays.slice(0, 5),
       radar: radar.slice(0, 6),
       waText: waLines.join("\n"),
@@ -1274,19 +1547,43 @@
       .join("");
   }
 
+  function renderDayStoryUI() {
+    const box = byId("ceritaHariIni");
+    if (!box) return;
+    const day = state.dayStory;
+    const meta = day && day.ready ? `${Math.round(day.hours)} jam rekaman` : day ? `${Math.round(day.hours)}/20 jam rekaman` : "butuh 20 jam rekaman";
+    let text = "Lagi dikumpulin (0/20 jam).";
+    if (day && day.text) text = day.text;
+    if (!day && state.rows && state.rows.length) {
+      const built = buildDayStory(state.rows, Math.floor(Date.now() / 1000));
+      state.dayStory = built;
+      text = built.text;
+    }
+    if (!text || !String(text).trim()) text = "Lagi dikumpulin (0/20 jam).";
+    const title = state.dayStory && state.dayStory.ready ? "CERITA HARI INI · 24 JAM" : "CERITA HARI INI";
+    box.innerHTML = `
+      <div class="world-card-head">
+        <span class="panel-label">${esc(title)}</span>
+        <span class="world-meta">${esc(meta)}</span>
+      </div>
+      <p class="day-story-text${state.dayStory && state.dayStory.ready ? "" : " is-kurang"}">${esc(text)}</p>`;
+  }
+
   function renderKoranUI() {
     const editionEl = byId("koranEdition");
     const bodyEl = byId("koranBody");
     if (!bodyEl) return;
-    const koran = buildKoran(state.events, state.profile, Math.floor(Date.now() / 1000));
+    const koran = buildKoran(state.events, state.profile, Math.floor(Date.now() / 1000), state.rows);
     if (editionEl) editionEl.textContent = koran.edition;
+    const dayText = koran.dayStory ? koran.dayStory.brief : "Lagi dikumpulin.";
     bodyEl.innerHTML = `
       <div class="koran-edition-line">
         ${koran.headline ? `<h3 class="koran-headline">${esc(koran.headline.text)}</h3>` : '<p class="world-empty">Belum ada headline.</p>'}
       </div>
       <ol class="koran-list">${koran.items.map((item) => `<li>${esc(item.text)}</li>`).join("") || "<li>Berita lain masih dikumpulin.</li>"}</ol>
       <div class="koran-grid">
-        <div class="koran-box"><strong>Prakiraan ISSG</strong><p>${esc(koran.forecast)}</p></div>
+        <div class="koran-box"><strong>Prakiraan ISSG</strong><p>${esc(koran.forecast)}</p>${koran.forecastPct ? `<span class="koran-small">${esc(koran.forecastPct)}</span>` : ""}</div>
+        <div class="koran-box"><strong>Cerita Hari Ini</strong><p>${esc(dayText)}</p></div>
         <div class="koran-box"><strong>Ulang Tahun</strong><p>${esc(koran.birthdays.length ? koran.birthdays.map((b) => `${b.name}${b.days === 0 ? " (hari ini)" : ` (${b.days} hari lagi)`}`).join("; ") : "Belum ada ulang tahun dalam 14 hari ke depan.")}</p></div>
         <div class="koran-box"><strong>Radar Event</strong><p>${esc(koran.radar.length ? koran.radar.join("; ") : "Belum ada tema event terdeteksi di hostname.")}</p></div>
         <div class="koran-box"><strong>Grup WA</strong><p><button type="button" class="action-button" id="koranCopyBtn">Salin koran untuk WA</button></p></div>
@@ -1350,6 +1647,8 @@
         state.events = built.events;
         state.seriesById = built.seriesById;
         state.totalByTs = built.totalByTs;
+        state.rows = rows;
+        state.dayStory = rows.length ? buildDayStory(rows, Math.floor(Date.now() / 1000)) : null;
         state.loadedAt = Date.now();
         if (state.pendingOpenId) {
           const pending = state.pendingOpenId;
@@ -1360,6 +1659,7 @@
         renderList();
         renderDetail();
         renderTopNews();
+        renderDayStoryUI();
         renderKoranUI();
         try {
           window.dispatchEvent(new CustomEvent("samp:newswire-updated"));
@@ -1370,6 +1670,11 @@
       .catch(() => {
         const listEl = byId("newsv2List");
         if (listEl) listEl.innerHTML = '<p class="world-empty">Berita belum bisa dimuat. Coba lagi sebentar lagi.</p>';
+        const dayBox = byId("ceritaHariIni");
+        if (dayBox) {
+          dayBox.innerHTML =
+            '<div class="world-card-head"><span class="panel-label">CERITA HARI INI</span><span class="world-meta">0/20 jam rekaman</span></div><p class="day-story-text is-kurang">Lagi dikumpulin (0/20 jam).</p>';
+        }
       })
       .finally(() => {
         state.loading = false;
@@ -1544,6 +1849,8 @@
     computeImportance,
     buildEventsFromData,
     buildDetailText,
+    buildDayStory,
+    stationSummary,
     buildKoran,
     parseCsvLite,
     wibParts,

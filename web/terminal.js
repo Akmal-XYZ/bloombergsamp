@@ -411,6 +411,117 @@
     return `<div class="strip-cell"><span class="strip-label">${label}</span><strong class="strip-value ${tone || ""}">${value}</strong><span class="strip-sub">${sub || "&nbsp;"}</span>${extra || ""}</div>`;
   }
 
+  const SKY_CATEGORY_F1 = {
+    cerah: "cerah",
+    berasap: "berasap",
+    mendung: "mendung",
+    badai: "badai petir",
+    kabut: "kabut",
+    panas: "panas",
+    pasir: "badai pasir",
+    luar: "langit luar",
+    kiamat: "langit kiamat",
+  };
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function f1ShortCode(entry) {
+    const sc = typeof window !== "undefined" ? window.SampServerCode : null;
+    try {
+      if (sc && typeof sc.uniqueCodeFor === "function") {
+        const code = sc.uniqueCodeFor(
+          { id: entry.id, hostname: entry.hostname || "", gamemode: entry.gamemode || "", tags: (entry.tags || "").toString() },
+          new Set()
+        );
+        if (code) return String(code);
+      }
+    } catch (error) {
+      // fallback di bawah
+    }
+    const name = String(entry.hostname || entry.id || "Server").replace(/\[[^\]]*\]/g, " ").trim();
+    const first = name.split(/[\s|:#/\-]+/).filter(Boolean)[0] || "Server";
+    return first.slice(0, 6).toUpperCase();
+  }
+
+  // SIARAN LANGIT di F1: cukup satu baris dari snapshot terbaru.
+  function updateSkyLine(last) {
+    const el = byId("issgSkyLine");
+    if (!el) return;
+    const sky = typeof window !== "undefined" ? window.SampSky : null;
+    const story = typeof window !== "undefined" ? window.SampStory : null;
+    const list = last && Array.isArray(last.onlineList) ? last.onlineList : [];
+    if (!list.length || !sky || typeof sky.info !== "function") {
+      el.innerHTML = "<b>SIARAN LANGIT</b> · menunggu data langit.";
+      return;
+    }
+    const counts = new Map();
+    let totalServers = 0;
+    list.forEach((entry) => {
+      if (!entry) return;
+      const raw = entry.weather === null || entry.weather === undefined ? "" : String(entry.weather).trim();
+      if (!raw) return;
+      const info = sky.info(raw);
+      if (!info) return;
+      const key = info.kategori === "interior" ? "luar" : info.kategori;
+      totalServers += 1;
+      if (!counts.has(key)) counts.set(key, { key, servers: 0, players: 0, top: null });
+      const g = counts.get(key);
+      const players = Number(entry.onlinePlayers) || 0;
+      g.servers += 1;
+      g.players += players;
+      if (!g.top || players > g.top.players) g.top = { players, code: f1ShortCode(entry) };
+    });
+    if (!totalServers) {
+      el.innerHTML = "<b>SIARAN LANGIT</b> · data langit belum terekam di snapshot terbaru.";
+      return;
+    }
+    const priority = ["kiamat", "pasir", "badai", "kabut", "luar"];
+    const present = priority.filter((key) => counts.has(key) && counts.get(key).servers > 0);
+    const cerahPlayers = (counts.get("cerah") || { players: 0 }).players;
+    const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("id-ID");
+    const renderStation = (facts, data, seed) => {
+      if (!story || typeof story.renderStation !== "function") return "";
+      try {
+        return String(story.renderStation(facts, data, seed) || "").trim();
+      } catch (error) {
+        return "";
+      }
+    };
+    let sentence = "";
+    if (!present.length) {
+      sentence =
+        renderStation({ ada: "tenang", p: 0 }, { srv: "0", p: "0", s: "", cerahP: fmt(cerahPlayers) }, `f1|tenang|${totalServers}`) ||
+        "Siaran langit: aman. Tidak ada server yang disetel badai, pasir, atau kabut saat ini.";
+    } else {
+      const key = present[0];
+      const g = counts.get(key);
+      sentence =
+        renderStation(
+          { ada: key, p: g.players },
+          { srv: fmt(g.servers), p: fmt(g.players), s: g.top ? g.top.code : "", cerahP: fmt(cerahPlayers) },
+          `f1|${key}|${g.servers}|${g.players}`
+        ) || `Ada langit khusus di ${fmt(g.servers)} server.`;
+      if (present.length > 1) {
+        const rest = present
+          .slice(1)
+          .map((k) => `${fmt(counts.get(k).servers)} server ${SKY_CATEGORY_F1[k] || k}`)
+          .join(", ");
+        sentence = `${sentence} Juga: ${rest}.`;
+      }
+    }
+    const boxGrad = present.length && sky.GRAD ? sky.GRAD[present[0]] || "" : "";
+    const box = boxGrad
+      ? `<span class="sky-box" style="background:${escapeHtml(boxGrad)}" title="ilustrasi warna, bukan tangkapan game" aria-hidden="true"></span>`
+      : "";
+    el.innerHTML = `<b>SIARAN LANGIT</b> · ${box}${escapeHtml(sentence)}`;
+  }
+
   function renderIndicatorStrip(model) {
     const el = byId("issgStrip");
     if (!el) {
@@ -419,6 +530,7 @@
     const snapshots = model && Array.isArray(model.snapshots) ? model.snapshots : [];
     if (!snapshots.length) {
       el.innerHTML = stripCell("TOTAL ISSG", "—", "Menunggu data", "neutral");
+      updateSkyLine(null);
       return;
     }
     const last = snapshots[snapshots.length - 1];
@@ -555,6 +667,7 @@
     );
 
     el.innerHTML = [totalCell, yCell, breadthCell, top3Cell, giniCell, occCell, peakCell, churnCell].join("");
+    updateSkyLine(last);
   }
 
   // ---------- Command bar (F1-F5 / tombol 1-5 + cari kode server) ----------

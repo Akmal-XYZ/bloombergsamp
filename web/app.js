@@ -5617,7 +5617,7 @@ function getSelectedSeries() {
         yAxisID: "y",
       },
       {
-        label: "Weather (Cuaca)",
+        label: "Langit server (cuaca)",
         dataKey: "weather",
         color: "#38bdf8",
         backgroundColor: "transparent",

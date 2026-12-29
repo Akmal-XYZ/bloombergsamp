@@ -92,6 +92,37 @@
     return `<ol class="cerita-list">${items}</ol>`;
   }
 
+  function safeGrad(grad) {
+    const text = String(grad || "").trim();
+    if (!text || !/^[a-z0-9#(),.%\s-]+$/i.test(text)) return "linear-gradient(135deg, #1e293b, #0f172a)";
+    return text;
+  }
+
+  function skyBox(grad) {
+    return `<span class="sky-box" style="background:${esc(safeGrad(grad))}" title="ilustrasi warna, bukan tangkapan game" aria-hidden="true"></span>`;
+  }
+
+  function renderAlerts(card) {
+    const alerts = Array.isArray(card.alerts) ? card.alerts : [];
+    if (!alerts.length) return "";
+    const items = alerts
+      .map((item) => {
+        const name = item.id
+          ? `<button type="button" class="cerita-link sky-alert-name" data-cerita-server="${esc(item.id)}">${esc(item.name)}</button>`
+          : `<span class="sky-alert-name">${esc(item.name)}</span>`;
+        const idText = item.skyId !== null && item.skyId !== undefined ? ` · ID ${item.skyId}` : "";
+        return `<li class="sky-alert">
+          ${skyBox(item.grad)}
+          <span class="sky-alert-main">
+            ${name}
+            <span class="sky-alert-sub">${esc(item.skyName)}${esc(idText)} · <span class="sky-alert-players">${esc(item.playersText)}</span></span>
+          </span>
+        </li>`;
+      })
+      .join("");
+    return `<div class="sky-alerts-wrap"><span class="panel-label">SERVER DENGAN LANGIT KHUSUS</span><ul class="sky-alerts">${items}</ul></div>`;
+  }
+
   function renderCard(card) {
     const progress = card.progress
       ? `<div class="cerita-progress" role="progressbar" aria-label="Progres data ${esc(card.title)}" aria-valuemin="0" aria-valuemax="${esc(card.progress.total)}" aria-valuenow="${esc(card.progress.done)}"><i style="width:${Math.max(0, Math.min(100, Number(card.progress.pct) || 0)).toFixed(1)}%"></i></div>`
@@ -107,6 +138,7 @@
       ${note}
       <p class="cerita-story">${esc(card.story)}</p>
       ${card.kurang ? "" : renderList(card)}
+      ${card.kurang ? "" : renderAlerts(card)}
       <div class="cerita-actions">
         <button type="button" class="cerita-share" data-cerita-share="${esc(card.id)}">Bagikan</button>
       </div>
@@ -319,7 +351,7 @@
     onShow,
     setTab,
     getState: () => state,
-    _internals: { renderCard, parseRows, findCard },
+    _internals: { renderCard, renderAlerts, skyBox, parseRows, findCard },
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (root) root.SampCerita = api;
