@@ -83,6 +83,15 @@
   ];
 
   // ISSG Newswire. level: FLASH (merah/amber berkedip 1x) | UPDATE | RECAP
+  const SKY_NEWS = {
+   storm_start:{level:"UPDATE",t:["Petir menyambar {s}","Badai datang ke {s}","{s}: langit pecah"]},
+   storm_end:{level:"UPDATE",t:["Badai di {s} reda","{s} kembali kering"]},
+   sand_start:{level:"FLASH",t:["Badai pasir menelan {s}","{s} diserbu debu"]},
+   fog_start:{level:"UPDATE",t:["Kabut turun di {s}","{s} hilang di balik kabut"]},
+   odd_start:{level:"UPDATE",t:["Langit ganjil di {s}","{s} ganti langit: {langit}"]},
+   doom_start:{level:"FLASH",t:["Kiamat kecil di {s}","{s}: langit akhir zaman"]},
+   sky_back:{level:"RECAP",t:["Langit {s} normal lagi","{s} keluar dari cuaca aneh"]}
+  };
   const NEWS = {
     record_server:{level:"FLASH",t:["{s} cetak record baru: {p} pemain","Pecah telur: {s} sentuh {p}, tertinggi bulan ini","{p}! {s} lewati record lamanya {rec}"]},
     record_issg:{level:"FLASH",t:["ISSG cetak record rentang: {p} pemain","SA-MP Indonesia tembus {p} online","Angka tertinggi baru: {p} pemain serentak"]},
@@ -111,7 +120,8 @@
     went_empty:{level:"UPDATE",t:["{s} kosong setelah sempat {peak}"]},
     revived:{level:"UPDATE",t:["{s} hidup lagi: {now} pemain setelah {hari} hari"]},
     fallen:{level:"FLASH",t:["{s} tinggal {now} dari record {rec}"]},
-    abandoned:{level:"RECAP",t:["{n} server resmi terbengkalai minggu ini"]}
+    abandoned:{level:"RECAP",t:["{n} server resmi terbengkalai minggu ini"]},
+    ...SKY_NEWS
   };
 
   // Perbandingan 2 server: verdict + tale of the tape
@@ -143,23 +153,104 @@
   const WATCH_HEADLINES = ["{n} dari {total} server nyaris tanpa pemain","{slot} slot SA-MP menganggur","Separuh daftar, {share}% pemain: potret server kosong"];
   // Headline ketiga hanya jika n/total antara 40% dan 60%.
 
-  const WEATHER_RULES = [
-   {if:{rainPct:0,days:{min:30}},t:["{s} belum sekali pun terekam hujan dalam {days} hari. Payung boleh dijual.","{days} hari tanpa setetes hujan di {s}."]},
-   {if:{rainPct:0,days:{min:7}},t:["{s} kering total selama {days} hari rekaman.","Belum ada hujan di {s} ({days} hari)."]},
-   {if:{rainPct:{min:30}},t:["{s} langganan basah: {rain}% waktunya hujan.","Di {s}, {rain}% waktu rekaman turun hujan."]},
-   {if:{firstRain:true},t:["Akhirnya hujan juga di {s} setelah {days} hari.","{s} pecah kemarau {days} hari."]},
-   {if:{frozen:true,days:{min:3}},t:["Langit {s} tidak ganti selama {days} hari.","Cuaca di {s} disetel permanen ({days} hari)."]},
-   {if:{rare:"sandstorm"},t:["Badai pasir terekam di {s}.","{s} lagi diterjang badai pasir."]},
-   {if:{rare:"fog"},t:["{s} diselimuti kabut.","Jarak pandang tipis: kabut di {s}."]},
-   {if:{rare:"odd"},t:["Langit {s} pakai ID di luar standar. Warnanya bisa aneh.","{s} punya langit yang tidak ada di GTA biasa."]},
-   {if:{scope:"issg",rainPct:{max:1}},t:["Prakiraan ISSG: {pct}% pemain tidak kehujanan.","SA-MP Indonesia lagi kemarau: hujan cuma dirasakan {n} pemain."]},
-   {if:{scope:"issg"},t:["{rain}% pemain ISSG sedang kehujanan.","Hujan mengguyur server berisi {n} pemain."]}
+  const SKY_RULES = [
+   {if:{kat:"badai"},t:["Langit {s} lagi pecah: kilat, guntur, jalanan basah.","{s} disetel badai petir. Yang di luar rumah siap-siap basah.","Guntur di {s}. Langit servernya: {langit}."]},
+   {if:{kat:"badai",p:0},t:["Badai petir di {s}, tapi belum ada satu pun pemain yang menontonnya.","{s} menyambar-nyambar sendirian: 0 pemain."]},
+   {if:{kat:"badai",p:{min:1}},t:["{p} pemain lagi di server berlangit badai petir. Itu {ukuran}.","Di {s}, {p} pemain main di bawah setelan badai."]},
+   {if:{kat:"badai",waktu:["malam","dinihari"]},t:["Malam jam {jam} di {s}, gelap, basah, dan sesekali terang oleh kilat.","{s}: jam {jam}, badai petir. Cocok buat adegan kejar-kejaran."]},
+   {if:{kat:"badai",lama:{min:6}},t:["Badai di {s} sudah terekam {durasi}. Awet betul.","{durasi} dan petir di {s} belum diganti."]},
+   {if:{kat:"pasir"},t:["Badai pasir di {s}. Angin paling ganas yang dipunya game ini.","{s} ditelan debu cokelat, jarak pandang tinggal sejengkal."]},
+   {if:{kat:"pasir",p:{min:1}},t:["{p} pemain di {s} lagi meraba-raba dalam badai pasir."]},
+   {if:{kat:"kabut"},t:["{s} tenggelam dalam kabut. Ujung jalan menghilang.","Kabut tebal di {s}, klakson lebih berguna daripada mata."]},
+   {if:{kat:"kabut",waktu:["subuh","terbit","pagi"]},t:["Pagi berkabut di {s}, jam {jam}. Suasananya film horor hemat biaya."]},
+   {if:{kat:"kabut",waktu:["malam","dinihari"]},t:["Jam {jam}, berkabut, gelap. {s} lagi mode misteri."]},
+   {if:{kat:"panas"},t:["{s} lagi memanggang: {langit}, aspal terlihat bergelombang.","Panas gurun di {s}. Es teh mana es teh."]},
+   {if:{kat:"panas",waktu:["siang"]},t:["Tengah hari di {s} dengan langit {langit}. Waktu paling tidak ramah buat jalan kaki."]},
+   {if:{kat:"cerah"},t:["{s} cerah santai: {langit}.","Tidak ada drama di langit {s} hari ini: {langit}."]},
+   {if:{kat:"cerah",waktu:["senja"]},t:["Senja jam {jam} di {s} dengan {langit}. Jam foto terbaik."]},
+   {if:{kat:"cerah",waktu:["malam","dinihari"]},t:["Malam bersih di {s}, jam {jam}: {langit}."]},
+   {if:{kat:"cerah",lama:{min:24}},t:["Sudah {durasi} langit {s} tidak bergeser dari {langit}."]},
+   {if:{kat:"berasap"},t:["Langit {s} agak butek: {langit}, khas kota penuh knalpot.","{s} berasap tipis. {langit}."]},
+   {if:{kat:"mendung"},t:["Mendung di {s}. Belum hujan, baru menggantung.","{s} kelabu: {langit}."]},
+   {if:{kat:"interior"},t:["{s} memakai palet yang biasanya buat dalam ruangan. Langitnya ganjil: {langit}.","Ada yang beda di langit {s}: {langit} (ID {id})."]},
+   {if:{kat:"luar"},t:["{s} pakai langit di luar kalender resmi: {langit} (ID {id}).","ID {id} di {s}. Game aslinya tidak menjamin rupanya."]},
+   {if:{kat:"kiamat"},t:["Mode kiamat di {s}: {langit} (ID {id}).","Kalau langit {s} terlihat seperti akhir zaman, itu ID {id}: {langit}."]},
+   {if:{kat:"kiamat",p:{min:1}},t:["{p} pemain lagi bertahan di bawah {langit} di {s}."]}
+  ];
+  const STATION_RULES = [
+   {if:{ada:"tenang"},t:["Siaran langit: aman. Tidak ada server yang disetel badai, pasir, atau kabut saat ini.","Langit server ISSG lagi kalem. {cerahP} pemain ada di server berlangit cerah."]},
+   {if:{ada:"badai"},t:["Peringatan petir: {srv} server disetel badai, dihuni {p} pemain.","Ada badai di {srv} server. Paling ramai: {s}."]},
+   {if:{ada:"badai",p:0},t:["{srv} server disetel badai petir, tapi semuanya lagi kosong."]},
+   {if:{ada:"pasir"},t:["Debu naik: {srv} server dalam badai pasir ({p} pemain)."]},
+   {if:{ada:"kabut"},t:["Hati-hati nyetir: {srv} server berkabut, {p} pemain di dalamnya.","Kabut menutup {srv} server. Paling ramai: {s}."]},
+   {if:{ada:"luar"},t:["{srv} server memakai langit di luar standar. Screenshot kalau sempat."]},
+   {if:{ada:"kiamat"},t:["Siaran darurat: {srv} server lagi pakai langit kiamat ({p} pemain)."]}
+  ];
+  const CLOCK_EXTRA = [
+   {if:{clock:"own",slot:"senja"},t:["Di {s} sekarang jam {jam}: senja versi server sendiri."]},
+   {if:{clock:"own",slot:["malam","dinihari"]},t:["{s} lagi malam (jam {jam}) menurut jamnya sendiri."]},
+   {if:{clock:"own",slot:["terbit","pagi"]},t:["{s} baru bangun: jam {jam} di sana."]},
+   {if:{clock:"day",slot:"senja"},t:["{s} membeku di senja, jam {jam}, selama {days} hari rekaman. Romantis atau lupa diputar?"]}
+  ];
+  const PABRIK_RULES = [
+   {if:{p:0},t:["{s}: cerah Las Venturas jam 12 siang, persis bawaan server baru. Kursinya masih kosong."]},
+   {if:{p:{min:1,max:9}},t:["{s} masih pakai setelan bawaan (cuaca 10, jam 12), ditemani {p} pemain."]},
+   {if:{p:{min:10}},t:["{s} pakai setelan bawaan tapi tetap ada {p} pemain. Ramainya bukan soal langit."]}
+  ];
+  const LEDE_RULES = [
+   {if:{type:["surge","surge_big"]},t:["Jam {jamWib}, {d} orang datang ke {s}. Sekarang {p} pemain, {ukuran}.","{s} tiba-tiba rame: dari {from} jadi {p}."]},
+   {if:{type:["surge","surge_big"],waktu:["malam","senja"]},t:["Jam pulang dan rebahan: {s} kedatangan {d} pemain, kini {p}."]},
+   {if:{type:["surge","surge_big"],waktu:["dinihari"]},t:["Jam {jamWib} harusnya tidur, tapi {d} orang malah masuk {s}."]},
+   {if:{type:["surge","surge_big"],waktu:["subuh","terbit","pagi"]},t:["Pagi-pagi {s} sudah diketuk {d} pemain baru."]},
+   {if:{type:["plunge","plunge_big"]},t:["{d} kursi mendadak kosong di {s}. Tersisa {p} pemain.","{s} menyusut dari {from} ke {p} sekitar jam {jamWib}."]},
+   {if:{type:["plunge","plunge_big"],waktu:["malam","dinihari"]},t:["Satu per satu pamit: {s} dari {from} tinggal {p}."]},
+   {if:{type:["plunge","plunge_big"],p:0},t:["Lampu {s} padam: dari {from} pemain jadi nol pada jam {jamWib}."]},
+   {if:{type:["rank_top3","overtake"]},t:["Ada yang disalip: {s} sekarang di depan {other}, posisi #{rank}.","{other} harus mundur selangkah. {s} naik ke #{rank}."]},
+   {if:{type:["record_server","record_issg"]},t:["Catat jamnya: {jamWib}, {p} pemain. Itu {ukuran}.","{p} pemain jam {jamWib}: angka tertinggi di rentang rekaman yang dibandingkan."]},
+   {if:{type:"milestone_up"},t:["Garis baru terlewati jam {jamWib}: {p} pemain, {ukuran}."]},
+   {if:{type:"offline"},t:["{s} berhenti menjawab sejak sekitar {jamWib}. Terakhir ada {from} pemain."]},
+   {if:{type:["comeback","revived"]},t:["Pintu {s} kebuka lagi, {p} pemain sudah masuk."]},
+   {if:{type:"full"},t:["{s} nyaris tidak muat: {p} pemain. Yang telat harap antre."]},
+   {if:{type:"new_listing"},t:["Wajah baru di daftar: {nama}. Kita mulai catat dari sekarang."]},
+   {if:{type:"storm_start"},t:["Jam game {jam}, {s} beralih ke {langit}. {p} pemain ada di server itu.","Kilat pertama terekam sekitar {jamWib}."]},
+   {if:{type:"storm_start",keringLama:true},t:["Akhirnya hujan juga: {s} basah setelah terekam kering {durasi}."]},
+   {if:{type:"storm_end"},t:["Setelah {durasi}, petir di {s} berhenti. Langit sekarang {langit}."]},
+   {if:{type:"sand_start"},t:["Sekitar {jamWib}, debu menutup {s}. {p} pemain kena imbas langitnya."]},
+   {if:{type:"fog_start"},t:["Sejak sekitar {jamWib}, {s} berkabut. {p} pemain menyetir pakai insting."]},
+   {if:{type:"odd_start"},t:["{s} beralih ke {langit} sekitar {jamWib}."]},
+   {if:{type:"doom_start"},t:["Sekitar {jamWib} langit {s} jadi {langit}. Alasannya tidak ikut tercatat."]},
+   {if:{type:"sky_back"},t:["Sudah aman: {s} kembali ke {langit} setelah {durasi}."]},
+   {if:{type:"clock_change"},t:["Jarum jam {s} diputar: dari {dari} ke {ke}.","Di {s} waktu meloncat dari {dari} ke {ke}. Siang-malam bisa disetel admin."]}
+  ];
+  const KONTEKS_RULES = [
+   {if:{vs:{min:50}},t:["Jauh di atas kebiasaannya: rata-rata 24 jam cuma {rata}."]},
+   {if:{vs:{min:15,max:49.99}},t:["Sedikit di atas rata-rata 24 jamnya ({rata})."]},
+   {if:{vs:{min:-14.99,max:14.99}},t:["Masih di sekitar rata-rata 24 jamnya ({rata})."]},
+   {if:{vs:{min:-49.99,max:-15}},t:["Di bawah rata-rata 24 jamnya ({rata})."]},
+   {if:{vs:{max:-50}},t:["Tidak sampai separuh rata-rata 24 jamnya ({rata})."]}
+  ];
+  const NOTE_RULES = [
+   {if:{type:["surge","surge_big"]},t:["Apa pemicunya belum kelihatan dari data.","Data cuma menghitung kepala, bukan alasan datangnya."]},
+   {if:{type:["plunge","plunge_big","offline"]},t:["Bisa restart, bisa gangguan, bisa memang bubar. Data tidak bisa membedakan."]},
+   {if:{type:["storm_start","storm_end","sand_start","fog_start","odd_start","doom_start","sky_back"]},t:["Ini langit server; gamemode bisa memberi langit lain ke tiap pemain."]},
+   {if:{type:"clock_change"},t:["Yang terbaca hanya jam server, bukan jam di layar tiap pemain."]}
+  ];
+  const DAY_RULES = [
+   {if:{part:"buka",waktu:["dinihari","subuh"]},t:["Titik paling sunyi jatuh jam {jamWib}: tinggal {p} pemain yang begadang.","Sekitar {jamWib} ISSG paling hening, {p} orang saja."]},
+   {if:{part:"buka"},t:["Titik paling sepi 24 jam terakhir: {p} pemain pada {jamWib}."]},
+   {if:{part:"naik"},t:["Dorongan terbesar datang menjelang {jamWib}: tambah {d} pemain dalam satu jam."]},
+   {if:{part:"puncak",waktu:["malam","senja"]},t:["Puncaknya malam: {p} pemain pada {jamWib}, {ukuran}."]},
+   {if:{part:"puncak"},t:["Puncak 24 jam terakhir {p} pemain pada {jamWib}."]},
+   {if:{part:"kini",arah:"naik"},t:["Sekarang {p} dan masih merangkak naik."]},
+   {if:{part:"kini",arah:"turun"},t:["Sekarang {p}, pelan-pelan surut."]},
+   {if:{part:"kini",arah:"datar"},t:["Sekarang {p}, lagi adem di tempat."]}
   ];
   const CLOCK_RULES = [
    {if:{clock:"sync"},t:["Jam di {s} ikut WIB. Malam di sana, malam di sini.","{s} sinkron dengan jam asli."]},
    {if:{clock:"day"},t:["Di {s} matahari tidak terbenam: selalu {jam}.00.","{s}, kota siang abadi ({days} hari)."]},
    {if:{clock:"night"},t:["{s} selalu malam, jam {jam}.00 terus.","Lembur permanen di {s}: tidak pernah pagi."]},
-   {if:{clock:"own"},t:["{s} punya zona waktu sendiri.","Jam {s} jalan dengan iramanya sendiri."]}
+   {if:{clock:"own"},t:["{s} punya zona waktu sendiri.","Jam {s} jalan dengan iramanya sendiri."]},
+   ...CLOCK_EXTRA
   ];
   const AGE_RULES = [
    {if:{birthdayIn:0},t:["Hari ini {s} genap {age} tahun terdaftar.","{age} tahun untuk {s} di daftar server."]},
@@ -411,8 +502,32 @@
     return renderRules(WATCH_RULES, facts || {}, data || {}, seed || "watch", "watch");
   }
 
-  function renderWeather(facts, data, seed) {
-    return renderRules(WEATHER_RULES, facts || {}, data || {}, seed || "weather", "weather");
+  function renderSky(facts, data, seed) {
+    return renderRules(SKY_RULES, facts || {}, data || {}, seed || "sky", "sky");
+  }
+
+  function renderStation(facts, data, seed) {
+    return renderRules(STATION_RULES, facts || {}, data || {}, seed || "station", "station");
+  }
+
+  function renderPabrik(facts, data, seed) {
+    return renderRules(PABRIK_RULES, facts || {}, data || {}, seed || "pabrik", "pabrik");
+  }
+
+  function renderLede(facts, data, seed) {
+    return renderRules(LEDE_RULES, facts || {}, data || {}, seed || "lede", "lede");
+  }
+
+  function renderKonteks(facts, data, seed) {
+    return renderRules(KONTEKS_RULES, facts || {}, data || {}, seed || "konteks", "konteks");
+  }
+
+  function renderNote(facts, data, seed) {
+    return renderRules(NOTE_RULES, facts || {}, data || {}, seed || "note", "note");
+  }
+
+  function renderDay(facts, data, seed) {
+    return renderRules(DAY_RULES, facts || {}, data || {}, seed || "day", "day");
   }
 
   function renderClock(facts, data, seed) {
@@ -448,7 +563,15 @@
     VS_RULES,
     WATCH_RULES,
     WATCH_HEADLINES,
-    WEATHER_RULES,
+    SKY_RULES,
+    STATION_RULES,
+    CLOCK_EXTRA,
+    PABRIK_RULES,
+    SKY_NEWS,
+    LEDE_RULES,
+    KONTEKS_RULES,
+    NOTE_RULES,
+    DAY_RULES,
     CLOCK_RULES,
     AGE_RULES,
     LIFE_RULES,
@@ -467,7 +590,13 @@
     renderVs,
     renderWatch,
     renderWatchHeadline,
-    renderWeather,
+    renderSky,
+    renderStation,
+    renderPabrik,
+    renderLede,
+    renderKonteks,
+    renderNote,
+    renderDay,
     renderClock,
     renderAge,
     renderLife,
