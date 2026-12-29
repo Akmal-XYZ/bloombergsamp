@@ -37,22 +37,24 @@ function assertCleanText(model) {
 const NOW = Date.UTC(2026, 11, 28, 12, 0, 0) / 1000;
 
 // ---------- 1. Helper cuaca ----------
-eq(cm.weatherName(8), "Hujan", "8 = Hujan");
-eq(cm.weatherName(16), "Hujan Lebat", "16 = Hujan Lebat");
-eq(cm.weatherName(23), "Langit aneh (ID 23)", "23 = Langit aneh");
-eq(cm.weatherName(24), "Langit aneh (ID 24)", "24 = Langit aneh");
-eq(cm.weatherGroup(8), "hujan", "8 hujan");
-eq(cm.weatherGroup(16), "hujan", "16 hujan");
+eq(cm.weatherName(8), "Badai Petir San Fierro", "8 = Badai Petir San Fierro");
+eq(cm.weatherName(16), "Badai Petir Pedesaan", "16 = Badai Petir Pedesaan");
+eq(cm.weatherName(23), "Jingga Pucat", "23 = Jingga Pucat");
+eq(cm.weatherName(24), "Jingga Pucat", "24 = Jingga Pucat");
+eq(cm.weatherGroup(8), "badai", "8 badai");
+eq(cm.weatherGroup(16), "badai", "16 badai");
+eq(cm.weatherGroup(2), "berasap", "2 berasap");
+eq(cm.weatherGroup(3), "berasap", "3 berasap");
 eq(cm.weatherGroup(9), "kabut", "9 kabut");
-eq(cm.weatherGroup(19), "badai", "19 badai");
+eq(cm.weatherGroup(19), "pasir", "19 pasir");
 eq(cm.weatherGroup(11), "panas", "11 panas");
 eq(cm.weatherGroup(17), "panas", "17 panas");
 eq(cm.weatherGroup(18), "panas", "18 panas");
 eq(cm.weatherGroup(4), "mendung", "4 mendung");
 eq(cm.weatherGroup(12), "mendung", "12 mendung");
 eq(cm.weatherGroup(1), "cerah", "1 cerah");
-eq(cm.weatherGroup(99), "aneh", "99 aneh");
-ok(cm.WEATHER_HELP.includes("Ini cuaca global server. Gamemode bisa memberi cuaca beda per pemain."), "kalimat wajib ? cuaca");
+eq(cm.weatherGroup(99), "luar", "99 luar");
+ok(cm.WEATHER_HELP.includes("Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain."), "kalimat wajib ? cuaca");
 eq(cm.hourLabel(19), "19.00", "label jam");
 eq(cm.signPct(12.34), "+12,3%", "signPct plus");
 eq(cm.signPct(-5), "−5%", "signPct minus");
@@ -61,7 +63,7 @@ eq(cm.signPct(-5), "−5%", "signPct minus");
 {
   const model = cm.computeCategories({ servers: [], latest: {}, issg: {}, meta: { days: 0 } }, [], NOW);
   eq(Object.keys(model.categories).length, 7, "7 kategori");
-  eq(model.categories.cuaca.length, 7, "7 indikator cuaca");
+  eq(model.categories.cuaca.length, 9, "9 indikator cuaca");
   eq(model.categories.jam.length, 2, "2 indikator jam");
   eq(model.categories.akta.length, 5, "5 indikator akta");
   eq(model.categories.mesin.length, 3, "3 indikator mesin");
@@ -199,27 +201,43 @@ function card(cat, id) {
 
 // A. Cuaca
 {
+  const siaran = card("cuaca", "siaranLangit");
+  ok(!siaran.kurang, "siaran langit berisi");
+  ok(/server badai petir/.test(siaran.big), `siaran langit: ${siaran.big}`);
+  ok(siaran.help.includes("Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain."), "? siaran langit memuat kalimat wajib");
+  ok(Array.isArray(siaran.alerts) && siaran.alerts.length >= 3, "siaran langit daftar semua server langit khusus");
+  ok(siaran.alerts.some((a) => a.players === 0), "siaran langit termasuk server 0 pemain");
+  ok(siaran.alerts.every((a) => a.grad && a.skyName), "tiap server punya kotak rupa langit");
   const prakiraan = card("cuaca", "prakiraan");
   ok(!prakiraan.kurang, "prakiraan berisi");
-  ok(/tidak kehujanan/.test(prakiraan.big), `prakiraan: ${prakiraan.big}`);
-  ok(prakiraan.help.includes("Ini cuaca global server. Gamemode bisa memberi cuaca beda per pemain."), "? prakiraan memuat kalimat wajib");
-  ok(/99,9%/.test(prakiraan.big), `3 dari 5003 = 0,06% hujan -> 99,9% tidak kehujanan: ${prakiraan.big}`);
+  ok(/pemain di luar badai petir/.test(prakiraan.big), `prakiraan: ${prakiraan.big}`);
+  ok(prakiraan.help.includes("Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain."), "? prakiraan memuat kalimat wajib");
+  ok(/99,9%/.test(prakiraan.big), `3 dari 5003 = 0,06% badai -> 99,9% di luar badai petir: ${prakiraan.big}`);
   ok(prakiraan.list.length > 0 && prakiraan.list.length <= 5, "prakiraan top 5");
+  ok(prakiraan.list.some((item) => item.name === "Badai petir"), "prakiraan pakai nama kategori sky.js");
   const indeks = card("cuaca", "indeksHujan");
-  ok(/40(,0)?%/.test(indeks.big), `indeks hujan tertinggi 40%: ${indeks.big}`);
+  ok(/40(,0)?%/.test(indeks.big), `indeks badai petir tertinggi 40%: ${indeks.big}`);
+  ok(/BADAI PETIR/.test(indeks.title), "indeks memakai istilah badai petir");
   const kemarau = card("cuaca", "kemarau");
-  ok(!kemarau.kurang && /40 server/.test(kemarau.big), `kemarau abadi 68 server: ${kemarau.big}`);
+  ok(!kemarau.kurang && /40 server/.test(kemarau.big), `kemarau abadi 40 server: ${kemarau.big}`);
+  ok(/badai petir/.test(kemarau.story + kemarau.help), "kemarau memakai istilah badai petir");
   const favorit = card("cuaca", "cuacaFavorit");
   ok(/Cerah/.test(favorit.big), `cuaca favorit Cerah: ${favorit.big}`);
+  ok(/Cerah Los Santos/.test(favorit.big), `cuaca favorit pakai nama sky.js: ${favorit.big}`);
   const beku = card("cuaca", "langitBeku");
   ok(!beku.kurang && /langit beku/.test(beku.big), `langit beku: ${beku.big}`);
   const langka = card("cuaca", "langitLangka");
-  ok(!langka.kurang && /300 menit/.test(langka.big), `langit langka 50+20+10 = 80 menit: ${langka.big}`);
+  ok(!langka.kurang && /300 menit/.test(langka.big), `langit langka 100+100+100 = 300 menit: ${langka.big}`);
   const efek = card("cuaca", "efekHujan");
-  ok(efek.kurang === false || efek.kurang === true, "efek hujan valid");
-  if (efek.kurang) ok(/lagi dikumpulin \(9\/14 hari\)/i.test(efek.big), `efek hujan kurang punya progres: ${efek.big}`);
-  else ok(/belum pasti/i.test(efek.story), "efek hujan pakai label belum pasti");
-  ok(efek.help.includes("korelasi"), "efek hujan menjelaskan korelasi");
+  ok(efek.kurang === false || efek.kurang === true, "efek badai petir valid");
+  ok(/BADAI PETIR/.test(efek.title), "efek memakai istilah badai petir");
+  if (efek.kurang) ok(/lagi dikumpulin \(9\/14 hari\)/i.test(efek.big), `efek badai petir kurang punya progres: ${efek.big}`);
+  else ok(/belum pasti/i.test(efek.story), "efek badai petir pakai label belum pasti");
+  ok(efek.help.includes("korelasi"), "efek badai petir menjelaskan korelasi");
+  const pabrik = card("cuaca", "setelanPabrik");
+  ok(!pabrik.kurang && /0 dari 75 server/.test(pabrik.big), `setelan pabrik: ${pabrik.big}`);
+  ok(pabrik.story.includes("Kita tidak tahu apakah setelan bawaan itu belum diubah atau memang sengaja."), "setelan pabrik jujur soal sebab");
+  ok(pabrik.help.includes("Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain."), "? setelan pabrik memuat kalimat wajib");
 }
 
 // A. Efek hujan minimal 14 hari & 10 jam hujan: buat data sintetis panjang.
@@ -238,10 +256,61 @@ function card(cat, id) {
   }
   const m2 = cm.computeCategories({ ...profile, meta: { days: 15 } }, longRows, NOW);
   const efek = m2.categories.cuaca.find((c) => c.id === "efekHujan");
-  ok(!efek.kurang, `efek hujan siap: ${efek.big}`);
-  ok(/\+20(,0)?%/.test(efek.big), `hujan 120 vs 100 = +20%: ${efek.big}`);
-  ok(/belum pasti/i.test(efek.story), "cerita efek hujan: belum pasti");
+  ok(!efek.kurang, `efek badai petir siap: ${efek.big}`);
+  ok(/\+20(,0)?%/.test(efek.big), `badai petir 120 vs 100 = +20%: ${efek.big}`);
+  ok(/belum pasti/i.test(efek.story), "cerita efek badai petir: belum pasti");
   assertCleanText(m2);
+}
+
+// A. Setelan pabrik: server weather 10 + jam 12 dihitung langsung dari data.
+{
+  const pabrikServers = [
+    {
+      id: "10.8.0.1:7777",
+      hostname: "Pabrik Sepi",
+      code: "PSPI",
+      createdAtTs: NOW - 86400,
+      recordPeak: 10,
+      rank: 1,
+      now: { onlinePlayers: 0, maxplayers: 100, weather: "10", worldtime: "12:00", online: 1 },
+      summary: { days: 3, avg: 0.4, peak: 3, rainPct: 0, recordedMinutes: 1000, wxChanges: 0, hourAvg: [], peakHour: 12, wakeHour: 12, clock: { kind: "sync", samples: 10 }, crowd: {} },
+    },
+    {
+      id: "10.8.0.2:7777",
+      hostname: "Pabrik Ramai",
+      code: "PRAM",
+      createdAtTs: NOW - 86400,
+      recordPeak: 20,
+      rank: 2,
+      now: { onlinePlayers: 14, maxplayers: 100, weather: "10", worldtime: "12:00", online: 1 },
+      summary: { days: 3, avg: 8.5, peak: 20, rainPct: 0, recordedMinutes: 1000, wxChanges: 0, hourAvg: [], peakHour: 12, wakeHour: 12, clock: { kind: "sync", samples: 10 }, crowd: {} },
+    },
+    {
+      id: "10.8.0.3:7777",
+      hostname: "Bukan Pabrik",
+      code: "BPAB",
+      createdAtTs: NOW - 86400,
+      recordPeak: 20,
+      rank: 3,
+      now: { onlinePlayers: 5, maxplayers: 100, weather: "10", worldtime: "08:00", online: 1 },
+      summary: { days: 3, avg: 5, peak: 20, rainPct: 0, recordedMinutes: 1000, wxChanges: 0, hourAvg: [], peakHour: 12, wakeHour: 12, clock: { kind: "sync", samples: 10 }, crowd: {} },
+    },
+  ];
+  const pabrikProfile = {
+    success: true,
+    now: NOW,
+    meta: { days: 3 },
+    latest: { timestamp: NOW - 60, serverCount: 3, totalPlayers: 19, activeServers: 3, weather: { 10: { servers: 3, players: 19 } } },
+    issg: { days: 3, wx: { 10: 1000 }, recordedMinutes: 1000, rainMinutes: 0, rainPct: 0 },
+    servers: pabrikServers,
+  };
+  const m4 = cm.computeCategories(pabrikProfile, [], NOW);
+  const pabrik = m4.categories.cuaca.find((c) => c.id === "setelanPabrik");
+  ok(/2 dari 3 server/.test(pabrik.big), `pabrik hitung 2 dari 3: ${pabrik.big}`);
+  ok(/1 di antaranya rata-rata di bawah 1 pemain/.test(pabrik.note), `pabrik rata-rata <1: ${pabrik.note}`);
+  ok(pabrik.story.includes("Kita tidak tahu"), "pabrik tidak mengarang sebab");
+  ok(pabrik.list.length === 2, "pabrik daftar server cocok");
+  assertCleanText(m4);
 }
 
 // B. Jam kota

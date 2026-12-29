@@ -63,11 +63,16 @@ vm.createContext(sandbox);
 function load(file) {
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), sandbox, { filename: file });
 }
+load("sky.js");
 load("story.js");
+load("server-code.js");
+load("newswire.js");
 load("world.js");
 
 const world = sandbox.SampWorld;
 const { buildWorldEvents, wibParts, getWibDayKey } = world._internals;
+const newswire = sandbox.SampNewswire;
+const Sky = sandbox.SampSky;
 
 function namesObj(map) {
   return new Map(Object.entries(map));
@@ -437,6 +442,232 @@ function wib(hour, minute, secondBase) {
   const story = sandbox.SampStory;
   ok(story.NEWS.abandoned.level === "RECAP", "abandoned level RECAP");
   ok(story.renderNews("abandoned", { n: "3" }, "abandoned|3") === "3 server resmi terbengkalai minggu ini", "abandoned teks");
+}
+
+// 13. Berita langit hidup: jenis baru, anti-spam, judul singkat, lede/konteks/catatan.
+function wxRow(id, ts, value, weather, worldtime, hostname) {
+  const [ip, port] = id.split(":");
+  return {
+    timestamp: ts,
+    ip,
+    port: Number(port),
+    hostname: hostname || "Server Uji",
+    gamemode: "RP",
+    mapname: "San Andreas",
+    onlinePlayers: value,
+    maxplayers: 200,
+    worldtime: worldtime === undefined ? "12:00" : worldtime,
+    weather,
+    availability: 1,
+  };
+}
+
+function weatherEvents(rows, extra) {
+  return newswire.buildEventsFromData({ rows, profile: (extra && extra.profile) || null, baseEvents: [], nowSeconds: (extra && extra.now) || 0 });
+}
+
+{
+  // a) badai mulai setelah kering 13 jam, transisi lain di hari sama -> hanya 1 berita (prioritas).
+  const LONG = "Vice Side Roleplay | Go To School #1";
+  const rows = [];
+  const base = wib(0, 10, UTC_DAY + 86400); // 28 Des 2026 00.10 WIB
+  for (let h = 0; h <= 22; h += 1) {
+    const weather = h <= 12 ? "1" : h <= 15 ? "8" : h <= 18 ? "4" : "1";
+    rows.push(wxRow("1.1.1.1:7777", base + h * 3600, 40, weather, "12:00", LONG));
+  }
+  const built = weatherEvents(rows, { now: base + 22 * 3600 + 60 });
+  const weather = built.events.filter((e) => e.category === "cuaca");
+  ok(weather.length === 1, "satu berita cuaca per server per hari (dapat " + weather.map((e) => e.type) + ")");
+  const storm = weather[0];
+  ok(storm.type === "storm_start", "prioritas memilih storm_start: " + storm.type);
+  ok(storm.meta.keringLama === true && /13 jam/.test(storm.meta.durasi), "kering 13 jam -> keringLama + durasi: " + storm.meta.durasi);
+  ok(storm.text.includes("VSRP") || storm.text.includes(storm.serverCode), "judul pakai singkatan server: " + storm.text);
+  ok(!storm.text.includes(LONG), "judul tidak memuat hostname panjang");
+  ok(storm.hostname === LONG, "hostname lengkap tetap dibawa untuk detail");
+  ok(typeof storm.lede === "string" && storm.lede.length > 5, "lede ada: " + storm.lede);
+  ok(/langit server/i.test(storm.note || ""), "catatan memakai NOTE_RULES: " + storm.note);
+  ok(typeof storm.konteks === "string" && /rata-rata 24 jam/.test(storm.konteks), "konteks membandingkan rata-rata 24 jam: " + storm.konteks);
+  const detail = newswire.buildDetailText(storm);
+  ok(detail.includes(storm.lede) && detail.includes(storm.konteks) && detail.includes(storm.note), "detail = judul + lede + konteks + catatan");
+  ok(detail.includes(`Server: ${LONG}.`), "detail memuat hostname lengkap");
+  ok(!/bukan vonis sebab-akibat/.test(detail), "buildDetailText lama sudah diganti");
+
+  // b) pemain < 5 tidak memicu berita cuaca.
+  const lowRows = rows.map((r) => ({ ...r, onlinePlayers: 4 }));
+  const low = weatherEvents(lowRows, { now: base + 22 * 3600 + 60 });
+  ok(low.events.filter((e) => e.category === "cuaca").length === 0, "cuaca butuh minimal 5 pemain");
+
+  // c) prioritas kiamat > pasir > badai > kabut; semua di hari yang sama.
+  const multi = [];
+  const mbase = wib(1, 0, UTC_DAY + 86400);
+  ["1", "8", "9", "19", "43", "43", "1", "1"].forEach((w, i) => {
+    multi.push(wxRow("2.2.2.2:7777", mbase + i * 3600, 60, w, "20:00", "Multi Langit"));
+  });
+  const multiEvents = weatherEvents(multi, { now: mbase + 7 * 3600 + 60 }).events.filter((e) => e.category === "cuaca");
+  ok(multiEvents.length === 1 && multiEvents[0].type === "doom_start", "prioritas doom_start menang: " + multiEvents.map((e) => e.type));
+  ok(multiEvents[0].level === "FLASH", "doom_start level FLASH");
+
+  // d) badai pasir -> sky_back (beda hari), badai -> reda, interior (odd_start), kabut.
+  const sandBack = [];
+  const sbase = wib(0, 0, UTC_DAY + 86400);
+  for (let h = 0; h < 26; h += 1) {
+    const weather = h === 22 || h === 23 ? "19" : "1";
+    sandBack.push(wxRow("3.3.3.3:7777", sbase + h * 3600, 55, weather, "08:00", "Sand Back"));
+  }
+  const sbEvents = weatherEvents(sandBack, { now: sbase + 25 * 3600 + 60 }).events.filter((e) => e.category === "cuaca");
+  ok(sbEvents.length === 2, "sand_start hari 1 + sky_back hari 2 (dapat " + sbEvents.map((e) => e.type) + ")");
+  ok(sbEvents.some((e) => e.type === "sand_start" && e.level === "FLASH"), "sand_start FLASH");
+  const back = sbEvents.find((e) => e.type === "sky_back");
+  ok(Boolean(back) && back.level === "RECAP", "sky_back RECAP");
+  ok(back && /kembali ke/i.test(back.lede || "") && /2 jam/.test(back.lede || ""), "sky_back lede menyebut langit baru + durasi: " + (back && back.lede));
+  ok(back && /langit server/i.test(back.note || ""), "sky_back catatan dari NOTE_RULES: " + (back && back.note));
+  ok(back && back.meta.langit === "Cerah Los Santos", "sky_back memakai nama langit sky.js: " + (back && back.meta && back.meta.langit));
+
+  const oddRows = [];
+  const obase = wib(2, 0, UTC_DAY + 86400);
+  ["1", "1", "20", "20", "1", "1"].forEach((w, i) => oddRows.push(wxRow("4.4.4.4:7777", obase + i * 3600, 80, w, "22:00", "Odd Interior")));
+  const oddEvents = weatherEvents(oddRows, { now: obase + 5 * 3600 + 60 }).events.filter((e) => e.category === "cuaca");
+  ok(oddEvents.length === 1 && oddEvents[0].type === "odd_start", "interior memicu odd_start: " + oddEvents.map((e) => e.type));
+  ok(oddEvents[0] && /Warna Interior A|Langit Bawah Air/i.test(oddEvents[0].lede || ""), "odd_start memakai nama langit sky.js: " + (oddEvents[0] && oddEvents[0].lede));
+
+  const fogRows = [];
+  const fbase = wib(3, 0, UTC_DAY + 86400);
+  ["1", "9", "9", "1", "1"].forEach((w, i) => fogRows.push(wxRow("5.5.5.5:7777", fbase + i * 3600, 90, w, "05:00", "Fog Uji")));
+  const fogEvents = weatherEvents(fogRows, { now: fbase + 4 * 3600 + 60 }).events.filter((e) => e.category === "cuaca");
+  ok(fogEvents.length === 1 && fogEvents[0].type === "fog_start", "kabut memicu fog_start: " + fogEvents.map((e) => e.type));
+  ok(fogEvents[0] && fogEvents[0].meta.langit === "Kabut Tebal", "fog_start memakai nama langit sky.js: " + (fogEvents[0] && fogEvents[0].meta && fogEvents[0].meta.langit));
+
+  const endRows = [];
+  const ebase = wib(4, 0, UTC_DAY + 86400);
+  for (let h = 0; h <= 8; h += 1) endRows.push(wxRow("6.6.6.6:7777", ebase + h * 3600, 70, h < 6 ? "8" : "1", "15:00", "Badai Reda"));
+  const endEvents = weatherEvents(endRows, { now: ebase + 8 * 3600 + 60 }).events.filter((e) => e.category === "cuaca");
+  ok(endEvents.length === 1 && endEvents[0].type === "storm_end", "badai reda memicu storm_end: " + endEvents.map((e) => e.type));
+  ok(endEvents[0] && /Setelah/.test(endEvents[0].lede || "") && /6 jam/.test(endEvents[0].lede || ""), "storm_end lede menyebut durasi: " + (endEvents[0] && endEvents[0].lede));
+}
+
+// 14. Jam kota: lompat <= 60 menit & < 3 lompatan per 24 jam; data bolong 6 jam bukan berita.
+{
+  const cbase = wib(6, 0, UTC_DAY + 86400);
+  const rows = [];
+  const times = ["12:00", "12:00", "12:00", "20:00", "20:00", "20:00", "20:00"];
+  times.forEach((wt, i) => rows.push(wxRow("7.7.7.7:7777", cbase + i * 3600, 50, "1", wt, "Jam Uji")));
+  const events = weatherEvents(rows, { now: cbase + 6 * 3600 + 60 }).events.filter((e) => e.type === "clock_change");
+  ok(events.length === 1, "1 lompatan jam dalam 24 jam -> clock_change");
+  ok(events[0].meta.dari === "12.00" && events[0].meta.ke === "20.00", "clock_change dari/ke: " + JSON.stringify(events[0].meta));
+  ok(/12\.00/.test(events[0].lede || "") && /20\.00/.test(events[0].lede || ""), "lede clock_change menyebut jam lama/baru: " + events[0].lede);
+  ok(/jam server/i.test(events[0].note || ""), "catatan clock_change dari NOTE_RULES: " + events[0].note);
+  ok(!/lompat ke/i.test(events[0].text) || /lompat dari/.test(events[0].text), "judul clock_change bersih: " + events[0].text);
+
+  // >= 3 lompatan dalam 24 jam: jam memang cepat, bukan berita.
+  const fast = [];
+  const fbase = wib(7, 0, UTC_DAY + 86400);
+  const seq = ["12:00", "20:00", "04:00", "12:00", "20:00", "04:00", "12:00"];
+  seq.forEach((wt, i) => fast.push(wxRow("8.8.8.8:7777", fbase + i * 3600, 80, "1", wt, "Jam Cepat")));
+  const fastEvents = weatherEvents(fast, { now: fbase + 6 * 3600 + 60 }).events.filter((e) => e.type === "clock_change");
+  ok(fastEvents.length === 0, "3+ lompatan per 24 jam bukan berita jam (dapat " + fastEvents.length + ")");
+
+  // Data bolong 6 jam: worldtime & cuaca beda jauh bukan lompatan / perubahan langit.
+  const gbase = wib(9, 0, UTC_DAY + 86400);
+  const gapRows = [
+    wxRow("9.9.9.9:7777", gbase, 60, "1", "12:00", "Data Bolong"),
+    wxRow("9.9.9.9:7777", gbase + 3600, 60, "1", "12:00", "Data Bolong"),
+    wxRow("9.9.9.9:7777", gbase + 2 * 3600, 60, "1", "12:00", "Data Bolong"),
+    wxRow("9.9.9.9:7777", gbase + 8 * 3600, 60, "8", "20:00", "Data Bolong"),
+    wxRow("9.9.9.9:7777", gbase + 9 * 3600, 60, "8", "21:00", "Data Bolong"),
+  ];
+  const gapEvents = weatherEvents(gapRows, { now: gbase + 9 * 3600 + 60 }).events;
+  ok(gapEvents.filter((e) => e.type === "clock_change").length === 0, "gap 6 jam tidak membuat clock_change");
+  ok(gapEvents.filter((e) => e.category === "cuaca").length === 0, "gap 6 jam tidak membuat berita cuaca");
+}
+
+// 15. Bobot skor × (clock_change 0.35, sky_back 0.6, cuaca lain 0.9, sisanya 1).
+{
+  const mk = (type) => ({ type, level: "UPDATE", before: 10, after: 50, size: 50 });
+  const base = newswire.computeImportance(mk("surge"));
+  const ratio = (type) => {
+    const score = newswire.computeImportance(mk(type));
+    const expected = type === "clock_change" ? 0.35 : type === "sky_back" ? 0.6 : 0.9;
+    return { got: score / base, expected };
+  };
+  [
+    ["clock_change", 0.35],
+    ["sky_back", 0.6],
+    ["storm_start", 0.9],
+    ["storm_end", 0.9],
+    ["sand_start", 0.9],
+    ["fog_start", 0.9],
+    ["odd_start", 0.9],
+    ["doom_start", 0.9],
+  ].forEach(([type]) => {
+    const r = ratio(type);
+    ok(Math.abs(r.got - r.expected) < 0.02, `bobot ${type} = ${r.expected} (dapat ${r.got.toFixed(3)})`);
+  });
+  ok(Math.abs(ratio("surge").got - 1) < 0.001, "bobot jenis lain = 1");
+}
+
+// 16. Cerita hari ini, ringkasan langit, dan Koran.
+{
+  // a) rekaman 15 jam -> lagi dikumpulin.
+  const nowShort = UTC_DAY + 23 * 3600 + 600;
+  const shortRows = [];
+  for (let i = 0; i < 15; i += 1) {
+    shortRows.push(wxRow("1.1.1.1:7777", nowShort - i * 3600, 100 + i, "1", "12:00", "Day"));
+  }
+  const shortDay = newswire.buildDayStory(shortRows, nowShort);
+  ok(shortDay.ready === false && /Lagi dikumpulin \(15\/20 jam\)/.test(shortDay.text), "cerita hari ini kurang: " + shortDay.text);
+
+  // b) 24 jam lengkap: buka, naik, puncak, kini.
+  const nowFull = UTC_DAY + 23 * 3600 + 600;
+  const byWib = [150, 130, 120, 110, 100, 180, 181, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 250, 400, 200, 170];
+  const dayRows = [];
+  for (let hUTC = 0; hUTC < 24; hUTC += 1) {
+    const w = (hUTC + 7) % 24;
+    dayRows.push(wxRow("1.1.1.1:7777", UTC_DAY + hUTC * 3600, byWib[w], "1", "12:00", "Day"));
+  }
+  const day = newswire.buildDayStory(dayRows, nowFull);
+  ok(day.ready === true && day.hours === 24, "cerita hari ini siap 24 jam");
+  ok(day.sentences.length === 4, "4 kalimat DAY_RULES (dapat " + day.sentences.length + ")");
+  ok(/100/.test(day.parts.buka) && /04\.00/.test(day.parts.buka), "buka = titik sunyi 04.00: " + day.parts.buka);
+  ok(/150/.test(day.parts.naik) && /21\.00/.test(day.parts.naik), "naik = kenaikan terbesar 1 jam (20.00->21.00 +150): " + day.parts.naik);
+  ok(/400/.test(day.parts.puncak) && /21\.00/.test(day.parts.puncak), "puncak 400 pada 21.00: " + day.parts.puncak);
+  ok(/181/.test(day.parts.kini) && /adem|datar|naik|surut/i.test(day.parts.kini), "kini 181: " + day.parts.kini);
+  ok(day.totals.arah === "datar", "kini vs 1 jam lalu beda < 3% = datar: " + day.totals.arah);
+  ok(day.brief.includes(day.parts.puncak) && day.brief.includes(day.parts.kini), "ringkas Koran = puncak + kini");
+  ok(!/NaN|undefined|\{[a-zA-Z]+\}/.test(day.text + " " + day.brief), "cerita hari ini bersih");
+
+  // c) ringkasan langit & Koran.
+  const profile = {
+    success: true,
+    latest: { serverCount: 75, totalPlayers: 5003, weather: { 1: { servers: 68, players: 5000 }, 8: { servers: 7, players: 3 } } },
+    servers: [
+      { id: "1.1.1.1:7777", hostname: "Vice Side Roleplay", code: "VSRP", now: { weather: "8", onlinePlayers: 2 } },
+      { id: "1.1.1.2:7777", hostname: "Server Cerah", code: "CRH", now: { weather: "1", onlinePlayers: 50 } },
+    ],
+  };
+  const station = newswire.stationSummary(profile);
+  ok(station.sentences.length >= 1 && station.sentences.length <= 3, "STATION_RULES maks 3 kalimat");
+  ok(station.totalServers === 75 && station.totalPlayers === 5003, "total server/pemain snapshot");
+  ok(station.present.includes("badai"), "kategori badai terdeteksi");
+  ok(station.dryPct > 99 && station.dryPct < 100, "dryPct 99,94%: " + station.dryPct);
+  ok(/badai/i.test(station.sentences.join(" ")), "kalimat langit menyebut badai: " + station.sentences.join(" "));
+
+  const evs = [
+    { id: "a", type: "storm_start", category: "cuaca", score: 9, t: nowFull, text: "Badai A" },
+    { id: "b", type: "storm_start", category: "cuaca", score: 8, t: nowFull - 60, text: "Badai B" },
+    { id: "c", type: "surge", category: "ramai", score: 7, t: nowFull - 120, text: "Naik C" },
+    { id: "d", type: "surge", category: "ramai", score: 6, t: nowFull - 180, text: "Naik D" },
+    { id: "e", type: "record_server", category: "rekor", score: 5, t: nowFull - 240, text: "Rekor E" },
+    { id: "f", type: "fog_start", category: "cuaca", score: 4, t: nowFull - 300, text: "Kabut F" },
+  ];
+  const koran = newswire.buildKoran(evs, profile, nowFull, dayRows);
+  ok(koran.items.length <= 3, "Koran maks 3 berita lain");
+  const allTypes = [koran.headline.type, ...koran.items.map((i) => i.type)];
+  ok(new Set(allTypes).size === allTypes.length, "Koran maks 1 berita per jenis: " + allTypes.join(","));
+  ok(koran.forecast === station.sentences.join(" "), "Koran pakai kalimat STATION_RULES");
+  ok(/pemain di luar badai petir/.test(koran.forecastPct), "angka persen kecil tetap ada: " + koran.forecastPct);
+  ok(!/tidak kehujanan/.test(koran.forecast + " " + koran.waText), "Koran tidak lagi menulis tidak kehujanan");
+  ok(koran.dayStory && koran.dayStory.ready === true && koran.waText.includes("Cerita hari ini: "), "Koran memuat cerita hari ini");
+  ok(!/undefined|NaN/.test(koran.waText), "teks WA Koran bersih");
 }
 
 console.log(`OK test_newswire: ${checks} cek lulus`);

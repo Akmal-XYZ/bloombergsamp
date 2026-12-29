@@ -73,6 +73,17 @@ const DATA = {
   slot: "500",
   cls: "KOSONG",
   daypart: "subuh",
+  langit: "Badai Petir San Fierro",
+  id: "8",
+  jamWib: "21.05",
+  durasi: "2 jam 15 mnt",
+  ukuran: "satu bus penuh",
+  days: "9",
+  srv: "7",
+  cerahP: "862",
+  rata: "120",
+  dari: "21.00",
+  ke: "03.00",
 };
 
 function dataFor(templates) {
@@ -379,26 +390,147 @@ cardKeys.forEach((key) => {
   checks += 1;
 });
 
-// 10. Empat bank cerita baru (Bagian 7): jumlah aturan & render API.
+// 10. Bank cerita: empat bank lama + bank langit hidup (Bagian 6).
 {
   const countEq = (actual, expected, label) => {
     if (actual !== expected) throw new Error(`${label} harus ${expected}, dapat ${actual}`);
     checks += 1;
   };
-  countEq(story.WEATHER_RULES.length, 10, "WEATHER_RULES");
-  countEq(story.CLOCK_RULES.length, 4, "CLOCK_RULES");
+  countEq(story.SKY_RULES.length, 22, "SKY_RULES");
+  countEq(story.STATION_RULES.length, 7, "STATION_RULES");
+  countEq(story.CLOCK_EXTRA.length, 4, "CLOCK_EXTRA");
+  countEq(story.PABRIK_RULES.length, 3, "PABRIK_RULES");
+  countEq(story.LEDE_RULES.length, 23, "LEDE_RULES");
+  countEq(story.KONTEKS_RULES.length, 5, "KONTEKS_RULES");
+  countEq(story.NOTE_RULES.length, 4, "NOTE_RULES");
+  countEq(story.DAY_RULES.length, 8, "DAY_RULES");
+  countEq(story.CLOCK_RULES.length, 8, "CLOCK_RULES (4 lama + 4 CLOCK_EXTRA)");
   countEq(story.AGE_RULES.length, 5, "AGE_RULES");
   countEq(story.LIFE_RULES.length, 7, "LIFE_RULES");
+  if (story.WEATHER_RULES !== undefined || story.renderWeather !== undefined) {
+    throw new Error("WEATHER_RULES/renderWeather lama harus sudah diganti");
+  }
+  Object.keys(story.SKY_NEWS).forEach((type) => {
+    if (!story.NEWS[type] || !story.NEWS[type].t || !story.NEWS[type].t.length) {
+      throw new Error(`SKY_NEWS.${type} belum digabung ke NEWS`);
+    }
+    checks += 1;
+  });
 
-  const weather = story.renderWeather({ rainPct: 0, days: 10 }, { s: "Vice Side", days: 10 });
-  if (!weather || !/kering total selama 10 hari|Belum ada hujan di Vice Side/.test(weather)) {
-    throw new Error("renderWeather kering gagal: " + weather);
+  // Data placeholder untuk bank baru (waktu, ukuran, angka sudah diformat).
+  const SKY_DATA = {
+    ...DATA,
+    s: "VSRP",
+    p: "412",
+    d: "77",
+    from: "335",
+    langit: "Badai Petir San Fierro",
+    id: "8",
+    nama: "Veteran Roleplay",
+    jam: "21.00",
+    jamWib: "21.05",
+    durasi: "2 jam 15 mnt",
+    ukuran: "satu bus penuh",
+    days: "9",
+    srv: "7",
+    cerahP: "862",
+    rata: "120",
+    dari: "21.00",
+    ke: "03.00",
+  };
+
+  const banks = [
+    ["SKY_RULES", story.SKY_RULES, "renderSky"],
+    ["STATION_RULES", story.STATION_RULES, "renderStation"],
+    ["CLOCK_EXTRA", story.CLOCK_EXTRA, "renderClock"],
+    ["PABRIK_RULES", story.PABRIK_RULES, "renderPabrik"],
+    ["LEDE_RULES", story.LEDE_RULES, "renderLede"],
+    ["KONTEKS_RULES", story.KONTEKS_RULES, "renderKonteks"],
+    ["NOTE_RULES", story.NOTE_RULES, "renderNote"],
+    ["DAY_RULES", story.DAY_RULES, "renderDay"],
+  ];
+  banks.forEach(([label, rules, fnName]) => {
+    if (typeof story[fnName] !== "function") {
+      throw new Error(`render API kurang: ${fnName}`);
+    }
+    rules.forEach((rule, index) => {
+      const facts = factsFor(rule.if);
+      const data = { ...SKY_DATA };
+      const candidates = story.selectRules(rules, facts);
+      const hit = candidates.some((item) => item.rule === rule);
+      if (!hit && label !== "CLOCK_EXTRA") {
+        throw new Error(`${label}[${index}] tidak bisa menang untuk fakta ${JSON.stringify(facts)}`);
+      }
+      const text = story[fnName](facts, data, `bank|${label}|${index}`);
+      assertClean(text, `${label}[${index}]`, { allowNoDigit: true });
+      checks += 1;
+    });
+  });
+
+  // Aturan paling spesifik menang & data kosong dilewati (bukan "{x}").
+  const badaiKosong = story.renderSky({ kat: "badai", p: 0 }, { s: "VSRP" }, "badai|0");
+  if (!badaiKosong || !/0 pemain|VSRP/.test(badaiKosong)) {
+    throw new Error("renderSky badai 0 pemain gagal: " + badaiKosong);
   }
   checks += 1;
-  const issg = story.renderWeather({ scope: "issg", rainPct: 0.1, firstRain: false }, { s: "ISSG", pct: "99,9", rain: "0,1", n: "3" });
-  if (!issg || /[{}]/.test(issg) || !/99,9% pemain tidak kehujanan|hujan cuma dirasakan 3 pemain/.test(issg)) {
-    throw new Error("renderWeather issg gagal: " + issg);
+  const badaiLama = story.renderSky(
+    { kat: "badai", p: 12, waktu: "malam", lama: 7 },
+    { s: "VSRP", p: "12", langit: "Badai Petir San Fierro", jam: "21.00", ukuran: "seisi angkot", durasi: "7 jam" },
+    "badai|7"
+  );
+  assertClean(badaiLama, "SKY_RULES badai spesifik", { allowNoDigit: true });
+  checks += 1;
+  const badaiTanpaData = story.renderSky({ kat: "badai", p: 0 }, { s: "" }, "badai|x");
+  if (badaiTanpaData !== null) {
+    throw new Error("renderSky tanpa data harus null saat semua varian bolong: " + badaiTanpaData);
   }
+  checks += 1;
+
+  const stasiunKosong = story.renderStation({ ada: "badai", p: 0 }, { srv: "7", p: "0", s: "VSRP" }, "st|0");
+  if (!stasiunKosong || !/kosong/.test(stasiunKosong)) {
+    throw new Error("renderStation badai kosong gagal: " + stasiunKosong);
+  }
+  checks += 1;
+  const stasiunTenang = story.renderStation({ ada: "tenang", p: 0 }, { cerahP: "862" }, "st|tenang");
+  assertClean(stasiunTenang, "STATION_RULES tenang", { allowNoDigit: true });
+  checks += 1;
+
+  const pabrikKosong = story.renderPabrik({ p: 0 }, { s: "KOSG" }, "pb|0");
+  if (!pabrikKosong || !/KOSG/.test(pabrikKosong)) {
+    throw new Error("renderPabrik 0 pemain gagal: " + pabrikKosong);
+  }
+  checks += 1;
+  const pabrikRamai = story.renderPabrik({ p: 51 }, { s: "VENDET", p: "51" }, "pb|51");
+  if (!pabrikRamai || !/bukan soal langit/.test(pabrikRamai)) {
+    throw new Error("renderPabrik ramai gagal: " + pabrikRamai);
+  }
+  checks += 1;
+
+  const kiniNaik = story.renderDay({ part: "kini", arah: "naik" }, { p: "2.573" }, "day|naik");
+  if (!kiniNaik || !/merangkak naik/.test(kiniNaik)) {
+    throw new Error("renderDay kini naik gagal: " + kiniNaik);
+  }
+  checks += 1;
+  const puncakMalam = story.renderDay({ part: "puncak", waktu: "malam" }, { p: "2.573", jamWib: "20.15", ukuran: "4 studio bioskop" }, "day|puncak");
+  if (!puncakMalam || !/Puncaknya malam/.test(puncakMalam)) {
+    throw new Error("renderDay puncak malam gagal: " + puncakMalam);
+  }
+  checks += 1;
+  const konteks = story.renderKonteks({ vs: 60 }, { rata: "120" }, "konteks|60");
+  if (!konteks || !/Jauh di atas/.test(konteks)) {
+    throw new Error("renderKonteks 60% gagal: " + konteks);
+  }
+  checks += 1;
+  const noteBadai = story.renderNote({ type: "storm_start" }, {}, "note|badai");
+  if (!noteBadai || !/langit server/.test(noteBadai)) {
+    throw new Error("renderNote badai gagal: " + noteBadai);
+  }
+  checks += 1;
+  const ledeAkhirnya = story.renderLede({ type: "storm_start", keringLama: true }, { s: "VSRP", durasi: "13 jam" }, "lede|akhirnya");
+  if (!ledeAkhirnya) {
+    throw new Error("renderLede storm_start keringLama null");
+  }
+  assertClean(ledeAkhirnya, "LEDE storm_start keringLama");
   checks += 1;
 
   const clockSync = story.renderClock({ clock: "sync" }, { s: "Vice Side" });
@@ -435,9 +567,9 @@ cardKeys.forEach((key) => {
   checks += 1;
 
   // Aturan yang syaratnya tidak terpenuhi tidak dipilih.
-  const noMatch = story.renderWeather({ rainPct: 12, days: 2 }, { s: "X", rain: 12, days: 2 });
+  const noMatch = story.renderSky({ kat: "xyz" }, { s: "X" });
   if (noMatch !== null) {
-    throw new Error("renderWeather seharusnya null saat tidak ada aturan cocok: " + noMatch);
+    throw new Error("renderSky seharusnya null saat tidak ada aturan cocok: " + noMatch);
   }
   checks += 1;
 }

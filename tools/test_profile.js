@@ -332,10 +332,10 @@ function eq(actual, expected, message) {
   eq(cm.ageText(400), "1 th 35 hr", "ageText tahun");
   const ann = cm.anniversary(collector.parseCreatedAtTs("2024-01-09 10:00:00"), now);
   ok(ann && ann.days === 12 && ann.age === 3, "Jogjagamers genap 3 tahun terdaftar 9 Jan 2027 (12 hari lagi)");
-  eq(cm.weatherName(24), "Langit aneh (ID 24)", "ID >= 23 = Langit aneh");
-  eq(cm.weatherGroup(8), "hujan", "8 = hujan");
-  eq(cm.weatherGroup(16), "hujan", "16 = hujan");
-  eq(cm.weatherGroup(19), "badai", "19 = badai pasir");
+  eq(cm.weatherName(24), "Jingga Pucat", "24 = Jingga Pucat");
+  eq(cm.weatherGroup(8), "badai", "8 = badai");
+  eq(cm.weatherGroup(16), "badai", "16 = badai");
+  eq(cm.weatherGroup(19), "pasir", "19 = badai pasir");
 }
 
 // ---------- 10. Jam malam: 19.00-04.00 ----------

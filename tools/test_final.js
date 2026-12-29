@@ -84,14 +84,14 @@ function ok(value, label) {
   ok(cards.length > 0, "kategori cerita tetap terisi");
   ok(cards.some((c) => c.progress && c.progress.done < c.progress.total), "kartu kurang data memakai progres");
   ok(cards.every((c) => !/NaN|undefined/.test(JSON.stringify(c))), "tidak ada NaN/undefined di kartu");
-  ok(cm.weatherName(24) === "Langit aneh (ID 24)", "ID 24 = Langit aneh (ID 24)");
-  ok(cm.weatherName(23) === "Langit aneh (ID 23)", "ID 23 = Langit aneh (ID 23)");
+  ok(cm.weatherName(24) === "Jingga Pucat", "ID 24 = Jingga Pucat");
+  ok(cm.weatherName(23) === "Jingga Pucat", "ID 23 = Jingga Pucat");
 }
 
 // 6. Aturan lama di story.js tetap utuh + 4 bank baru verbatim.
 {
   const story = read("web/story.js");
-  ["CARD_RULES", "TWISTS", "HEADLINE_RULES", "NEWS", "VS_RULES", "WATCH_RULES", "WATCH_HEADLINES", "CARD_HELP", "WEATHER_RULES", "CLOCK_RULES", "AGE_RULES", "LIFE_RULES"].forEach((name) => {
+  ["CARD_RULES", "TWISTS", "HEADLINE_RULES", "NEWS", "VS_RULES", "WATCH_RULES", "WATCH_HEADLINES", "CARD_HELP", "SKY_RULES", "STATION_RULES", "CLOCK_EXTRA", "PABRIK_RULES", "SKY_NEWS", "LEDE_RULES", "KONTEKS_RULES", "NOTE_RULES", "DAY_RULES", "CLOCK_RULES", "AGE_RULES", "LIFE_RULES"].forEach((name) => {
     ok(new RegExp(`const ${name}\\s*=\\s*[\\[{]`).test(story), `bank ${name} ada`);
   });
   ok(read("api/profile.js").includes("buildProfile"), "endpoint /api/profile tersedia");
