@@ -12,37 +12,10 @@ const RANGE_OPTIONS = [
   { key: "7d", label: "7 Hari", seconds: 7 * 24 * 60 * 60 },
   { key: "30d", label: "30 Hari", seconds: 30 * 24 * 60 * 60 },
 ];
-const WEATHER_LABELS = {
-  0: "Sangat Cerah",
-  1: "Cerah",
-  2: "Cerah Asap",
-  3: "Cerah Smog",
-  4: "Berawan",
-  5: "Cerah Ringan",
-  6: "Cerah Terik",
-  7: "Awan Tebal",
-  8: "Hujan",
-  9: "Berkabut",
-  10: "Cerah Panas",
-  11: "Panas Terik",
-  12: "Mendung",
-  13: "Terang",
-  14: "Hangat",
-  15: "Redup",
-  16: "Hujan Lebat",
-  17: "Kering",
-  18: "Gersang",
-  19: "Badai Pasir",
-  20: "Terendam",
-  21: "Berkabut Ungu",
-  22: "Mendung Tebal",
-};
-const WEATHER_NAME_TO_CODE = Object.entries(WEATHER_LABELS).reduce((accumulator, [code, label]) => {
-  if (!(label.toLowerCase() in accumulator)) {
-    accumulator[label.toLowerCase()] = Number(code);
-  }
-  return accumulator;
-}, {});
+function skyInfo(value) {
+  const sky = typeof window !== "undefined" ? window.SampSky : null;
+  return sky && typeof sky.info === "function" ? sky.info(value) : null;
+}
 
 const INSIGHT_COPY = {
   "quality": {
@@ -1797,16 +1770,17 @@ function getServerDeltaForRange(server, rangeKey) {
 function formatWeather(value) {
   const raw = String(value ?? "").trim();
   if (!raw) {
-    return "N/A";
+    return "Belum tercatat";
   }
 
-  if (/^-?\d+$/.test(raw)) {
-    const code = Number(raw);
-    if (code >= 23) return `Langit aneh (ID ${code})`;
-    return WEATHER_LABELS[code] ? `${WEATHER_LABELS[code]} (${code})` : `Langit aneh (ID ${code})`;
+  const item = skyInfo(raw);
+  if (!item) {
+    return raw;
   }
-
-  return raw;
+  if (item.id !== null && item.id !== undefined) {
+    return `${item.nama} (ID ${item.id})`;
+  }
+  return item.nama;
 }
 
 function formatServerTime(value) {
@@ -1835,12 +1809,8 @@ function getWeatherCode(value) {
     return null;
   }
 
-  if (/^-?\d+$/.test(raw)) {
-    return Number(raw);
-  }
-
-  const mappedCode = WEATHER_NAME_TO_CODE[raw.toLowerCase()];
-  return Number.isFinite(mappedCode) ? mappedCode : null;
+  const item = skyInfo(raw);
+  return item && item.id !== null && item.id !== undefined ? item.id : null;
 }
 
 function getWeatherScaleConfig(items, hasWeatherDataset) {
@@ -1892,7 +1862,8 @@ function getWeatherScaleConfig(items, hasWeatherDataset) {
         if (!Number.isInteger(numericValue)) {
           return "";
         }
-        return WEATHER_LABELS[numericValue] ? `${WEATHER_LABELS[numericValue]} (${numericValue})` : "";
+        const item = skyInfo(numericValue);
+        return item && item.id !== null && item.id !== undefined ? `${item.nama} (${numericValue})` : "";
       },
     },
     grid: {

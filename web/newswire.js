@@ -6,8 +6,16 @@
   const PROFILE_URL = "/api/profile";
   const LAST_VISIT_KEY = "samp.newswire.lastVisitTs";
   const PAGE_SIZE = 20;
-  const RAIN_IDS = ["8", "16"];
-  const RARE_IDS = ["9", "19", "20", "21", "22"];
+  const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
+  const RARE_CATEGORIES = ["kabut", "pasir", "interior", "luar", "kiamat"];
+
+  function skyCategory(id) {
+    return Sky && typeof Sky.category === "function" ? Sky.category(id) : null;
+  }
+
+  function isRareSky(id) {
+    return RARE_CATEGORIES.includes(skyCategory(id));
+  }
 
   const CHIPS = [
     { key: "all", label: "Semua" },
@@ -185,15 +193,6 @@
     return Math.min(d, 24 - d);
   }
 
-  function isRain(id) {
-    return RAIN_IDS.includes(String(id));
-  }
-
-  function isRare(id) {
-    const n = Number(id);
-    return RARE_IDS.includes(String(id)) || (Number.isFinite(n) && n >= 23);
-  }
-
   // ---------- Pure data builder ----------
 
   function buildSeries(rows) {
@@ -352,7 +351,7 @@
         const day = wibParts(point.t).dayKey;
         const wx = point.weather === null || point.weather === undefined ? "" : String(point.weather).trim();
         if (wx !== "") {
-          if (isRain(wx)) {
+          if (skyCategory(wx) === "badai") {
             if (!weatherByDay.has(day)) weatherByDay.set(day, {});
             const slot = weatherByDay.get(day);
             if (currentWeather !== "rain" && hadDrySample && point.value >= 10) {
@@ -364,7 +363,7 @@
             if (currentWeather === null) hadDrySample = true;
             currentWeather = "dry";
           }
-          if (isRare(wx) && point.value >= 10 && lastWeather !== wx) {
+          if (isRareSky(wx) && point.value >= 10 && lastWeather !== wx) {
             if (!weatherByDay.has(day)) weatherByDay.set(day, {});
             const slot = weatherByDay.get(day);
             if (!slot.rare) slot.rare = { ...point, wx };

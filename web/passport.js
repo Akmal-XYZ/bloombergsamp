@@ -3,13 +3,7 @@
   "use strict";
 
   const PROFILE_URL = "/api/profile";
-  const WEATHER_NAMES = {
-    0: "Sangat Cerah", 1: "Cerah", 2: "Cerah Asap", 3: "Cerah Smog", 4: "Berawan",
-    5: "Cerah Ringan", 6: "Cerah Terik", 7: "Awan Tebal", 8: "Hujan", 9: "Berkabut",
-    10: "Cerah Panas", 11: "Panas Terik", 12: "Mendung", 13: "Terang", 14: "Hangat",
-    15: "Redup", 16: "Hujan Lebat", 17: "Kering", 18: "Gersang", 19: "Badai Pasir",
-    20: "Terendam", 21: "Berkabut Ungu", 22: "Menyala",
-  };
+  const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
 
   const state = {
     profile: null,
@@ -47,12 +41,10 @@
   function weatherName(raw) {
     const text = String(raw == null ? "" : raw).trim();
     if (!text) return "Belum tercatat";
-    if (/^-?\d+$/.test(text)) {
-      const code = Number(text);
-      if (code >= 23 || code < 0) return `Langit aneh (ID ${code})`;
-      return `${WEATHER_NAMES[code] || "Langit aneh"} (ID ${code})`;
-    }
-    return text;
+    const item = Sky && Sky.info(text);
+    if (!item) return "Langit Tak Dikenal";
+    if (item.id !== null && item.id !== undefined) return `${item.nama} (ID ${item.id})`;
+    return item.nama;
   }
 
   function wibParts(ts) {
@@ -732,7 +724,6 @@
   }
 
   const api = {
-    WEATHER_NAMES,
     safeWebLink,
     computeBadges,
     ageText,

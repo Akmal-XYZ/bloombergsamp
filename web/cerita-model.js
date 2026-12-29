@@ -2,26 +2,10 @@
 (function (root) {
   "use strict";
 
-  const WEATHER_NAMES = {
-    0: "Sangat Cerah", 1: "Cerah", 2: "Cerah Asap", 3: "Cerah Smog", 4: "Berawan",
-    5: "Cerah Ringan", 6: "Cerah Terik", 7: "Awan Tebal", 8: "Hujan", 9: "Berkabut",
-    10: "Cerah Panas", 11: "Panas Terik", 12: "Mendung", 13: "Terang", 14: "Hangat",
-    15: "Redup", 16: "Hujan Lebat", 17: "Kering", 18: "Gersang", 19: "Badai Pasir",
-    20: "Terendam", 21: "Berkabut Ungu", 22: "Menyala",
-  };
-  const WEATHER_GROUPS = [
-    { key: "hujan", label: "Hujan", ids: [8, 16] },
-    { key: "kabut", label: "Kabut", ids: [9] },
-    { key: "badai", label: "Badai pasir", ids: [19] },
-    { key: "panas", label: "Panas", ids: [11, 17, 18] },
-    { key: "mendung", label: "Mendung", ids: [4, 7, 12, 15] },
-    { key: "cerah", label: "Cerah", ids: [0, 1, 2, 3, 5, 6, 10, 13, 14] },
-  ];
-  const RAIN_IDS = [8, 16];
-  const RARE_IDS = [9, 19];
+  const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
   const EVENT_RE = /\b(event|christmas|xmas|winter|musim dingin|exp|open beta|new era|season)\b/i;
-  const WEATHER_HELP = "Ini cuaca global server. Gamemode bisa memberi cuaca beda per pemain.";
-  const IDLE = [19, 20, 21, 22, 23, 24];
+  const WEATHER_HELP = "Ini setelan langit global server. Gamemode bisa memberi langit lain per pemain.";
+  const RARE_CATEGORIES = ["kabut", "pasir", "interior", "luar", "kiamat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
   function num(value, fallback) {
@@ -84,35 +68,21 @@
   function weatherName(value) {
     const text = String(value == null ? "" : value).trim();
     if (!text) return "Belum tercatat";
-    const id = weatherId(text);
-    if (id === null) return text;
-    if (id >= 23 || id < 0) return `Langit aneh (ID ${id})`;
-    return WEATHER_NAMES[id] || `Langit aneh (ID ${id})`;
+    const item = Sky && Sky.info(text);
+    return item ? item.nama : "Langit Tak Dikenal";
   }
 
   function weatherGroup(value) {
-    const id = weatherId(value);
-    if (id === null) return "aneh";
-    for (const group of WEATHER_GROUPS) {
-      if (group.ids.includes(id)) return group.key;
-    }
-    return "aneh";
-  }
-
-  function weatherGroupLabel(key) {
-    if (key === "aneh") return "Langit aneh";
-    const found = WEATHER_GROUPS.find((group) => group.key === key);
-    return found ? found.label : "Lainnya";
+    const item = Sky && Sky.info(value);
+    return item ? item.kategori : "luar";
   }
 
   function isRainWeather(value) {
-    const id = weatherId(value);
-    return id !== null && RAIN_IDS.includes(id);
+    return weatherGroup(value) === "badai";
   }
 
   function isRareWeather(value) {
-    const id = weatherId(value);
-    return id !== null && (RARE_IDS.includes(id) || id >= 23);
+    return RARE_CATEGORIES.includes(weatherGroup(value));
   }
 
   function normalizeTags(value) {
@@ -1503,12 +1473,8 @@
   }
 
   const api = {
-    WEATHER_NAMES,
-    WEATHER_GROUPS,
     WEATHER_HELP,
     EVENT_RE,
-    RAIN_IDS,
-    RARE_IDS,
     fmtInt,
     fmt1,
     signPct,
@@ -1518,9 +1484,6 @@
     weatherId,
     weatherName,
     weatherGroup,
-    weatherGroupLabel,
-    isRainWeather,
-    isRareWeather,
     ageDays,
     ageText,
     anniversary,
@@ -1559,7 +1522,6 @@
       oppositePairs,
       correlation,
       rowSpanInfo,
-      weatherGroupLabel,
     },
   };
 
