@@ -7,15 +7,10 @@
   const LAST_VISIT_KEY = "samp.newswire.lastVisitTs";
   const PAGE_SIZE = 20;
   const Sky = root.SampSky || (typeof require === "function" ? require("./sky.js") : null);
-  const RARE_CATEGORIES = ["kabut", "pasir", "interior", "luar", "kiamat"];
-
-  function skyCategory(id) {
-    return Sky && typeof Sky.category === "function" ? Sky.category(id) : null;
-  }
-
-  function isRareSky(id) {
-    return RARE_CATEGORIES.includes(skyCategory(id));
-  }
+  const Story = root.SampStory || (typeof require === "function" ? require("./story.js") : null);
+  const ServerCode = root.SampServerCode || (typeof require === "function" ? require("./server-code.js") : null);
+  const WEATHER_PRIORITY = ["doom_start", "sand_start", "storm_start", "fog_start", "odd_start", "storm_end", "sky_back"];
+  const TYPE_WEIGHT = { clock_change: 0.35, sky_back: 0.6, storm_start: 0.9, storm_end: 0.9, sand_start: 0.9, fog_start: 0.9, odd_start: 0.9, doom_start: 0.9 };
 
   const CHIPS = [
     { key: "all", label: "Semua" },
@@ -33,8 +28,13 @@
     record_server: "rekor",
     record_issg: "rekor",
     milestone_up: "rekor",
-    weather_first_rain: "cuaca",
-    weather_rare: "cuaca",
+    storm_start: "cuaca",
+    storm_end: "cuaca",
+    sand_start: "cuaca",
+    fog_start: "cuaca",
+    odd_start: "cuaca",
+    doom_start: "cuaca",
+    sky_back: "cuaca",
     clock_change: "cuaca",
     birthday: "ulangtahun",
     event_on: "event",
@@ -45,8 +45,13 @@
   };
 
   const DEFAULT_LEVELS = {
-    weather_first_rain: "UPDATE",
-    weather_rare: "UPDATE",
+    storm_start: "UPDATE",
+    storm_end: "UPDATE",
+    sand_start: "FLASH",
+    fog_start: "UPDATE",
+    odd_start: "UPDATE",
+    doom_start: "FLASH",
+    sky_back: "RECAP",
     clock_change: "UPDATE",
     birthday: "RECAP",
     event_on: "UPDATE",
@@ -193,6 +198,73 @@
     return Math.min(d, 24 - d);
   }
 
+  function skyInfo(value) {
+    if (!Sky || typeof Sky.info !== "function") return null;
+    return Sky.info(value);
+  }
+
+  function skyName(value) {
+    const item = skyInfo(value);
+    return item ? item.nama : null;
+  }
+
+  function shortServerCode(server, serverId) {
+    if (server && server.code) return String(server.code);
+    if (ServerCode && typeof ServerCode.uniqueCodeFor === "function") {
+      try {
+        return ServerCode.uniqueCodeFor(server || {}, new Set());
+      } catch (error) {
+        // fallback di bawah
+      }
+    }
+    const name = String((server && server.hostname) || serverId || "Server");
+    const first = name.replace(/\[[^\]]*\]/g, " ").trim().split(/[\s|:#/\\-]+/).filter(Boolean)[0] || "Server";
+    return first.slice(0, 6).toUpperCase();
+  }
+
+  function jamWibText(ts) {
+    const p = wibParts(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(p.hour)}.${pad(p.minute)}`;
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    if (!total) return "0 mnt";
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (days > 0) return hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`;
+    if (hours > 0) return minutes > 0 ? `${hours} jam ${minutes} mnt` : `${hours} jam`;
+    return `${Math.max(1, minutes)} mnt`;
+  }
+
+  function formatRata(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "";
+    return (Math.round(n * 10) / 10).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  }
+
+  function ensureSentence(text) {
+    const value = String(text == null ? "" : text).trim();
+    if (!value) return "";
+    return /[.!?]$/.test(value) ? value : `${value}.`;
+  }
+
+  function gameHourLabel(point) {
+    if (!point || !point.worldtime) return "";
+    if (Sky && typeof Sky.parseHour === "function") {
+      const parsed = Sky.parseHour(point.worldtime);
+      if (parsed) return parsed;
+    }
+    return "";
+  }
+
+  function wibSlot(ts) {
+    if (!Sky || typeof Sky.slot !== "function") return null;
+    return Sky.slot(wibParts(ts).hour);
+  }
+
   // ---------- Pure data builder ----------
 
   function buildSeries(rows) {
@@ -244,15 +316,33 @@
     return `${ev.type}|${ev.serverId || "issg"}|${ev.t}|${ev.text}`;
   }
 
+  function seriesStats(series) {
+    if (!Array.isArray(series) || !series.length) return { avg: null, span: 0 };
+    let sum = 0;
+    let count = 0;
+    series.forEach((point) => {
+      if (point.online === 0) return;
+      const value = Number(point.value);
+      if (Number.isFinite(value)) {
+        sum += value;
+        count += 1;
+      }
+    });
+    const first = series[0];
+    const last = series[series.length - 1];
+    const span = Math.max(0, Number(last.t) - Number(first.t));
+    return { avg: count > 0 ? sum / count : null, span };
+  }
+
   function finalizeEvent(raw, context) {
     const ev = { ...raw };
+    if (ev.t == null) ev.t = context.latestTs || context.now;
     ev.level = normalizeLevel(ev.type, ev.level);
     ev.category = categoryOf(ev.type);
-    ev.id = makeId(eventSeed(ev));
-    if (ev.t == null) ev.t = context.latestTs || context.now;
     const serverInfo = ev.serverId ? context.serverMap.get(ev.serverId) : null;
     ev.serverName = ev.serverName || (serverInfo && serverInfo.hostname) || "";
-    ev.serverCode = ev.serverCode || (serverInfo && serverInfo.code) || "";
+    ev.hostname = ev.hostname || ev.serverName || "";
+    ev.serverCode = ev.serverCode || shortServerCode(serverInfo || { id: ev.serverId, hostname: ev.hostname }, ev.serverId);
     if (ev.before == null && ev.after == null) {
       if (ev.serverId) {
         const near = valueAround(context.seriesById.get(ev.serverId), ev.t);
@@ -267,8 +357,81 @@
         ev.point = near.point;
       }
     }
+    if (ev.text) {
+      let title = String(ev.text);
+      const longNames = [ev.hostname, ev.serverName, serverInfo && serverInfo.hostname]
+        .filter((name) => typeof name === "string" && name.length > ev.serverCode.length)
+        .sort((a, b) => b.length - a.length);
+      const seen = new Set();
+      longNames.forEach((name) => {
+        if (!name || seen.has(name)) return;
+        seen.add(name);
+        title = title.split(name).join(ev.serverCode);
+        if (name.length > 32) {
+          title = title.split(`${name.slice(0, 31)}…`).join(ev.serverCode);
+        }
+      });
+      ev.text = title;
+    }
     const sizeBase = Math.max(Number(ev.after) || 0, Number(ev.before) || 0, 1);
     ev.size = sizeBase;
+
+    // Susun lede / konteks / catatan dari bank story.js.
+    const meta = ev.meta && typeof ev.meta === "object" ? ev.meta : {};
+    const series = ev.serverId ? context.seriesById.get(ev.serverId) || [] : context.totalSeries;
+    let point = ev.point || null;
+    if (!point && series.length) point = valueAround(series, ev.t).point;
+    const afterNumber = Number(ev.after);
+    const beforeNumber = Number(ev.before);
+    const pNow = Number.isFinite(afterNumber) ? afterNumber : point ? Number(point.value) : null;
+    const diff = Number.isFinite(afterNumber) && Number.isFinite(beforeNumber) ? Math.abs(afterNumber - beforeNumber) : null;
+    const slotWib = wibSlot(ev.t);
+    const gameJam = gameHourLabel(point) || meta.jam || "";
+    const langit = meta.langit || (point && point.weather ? skyName(point.weather) : "");
+    const seed = `${ev.type}|${ev.serverId || "issg"}|${ev.t}|${ev.serverCode}`;
+    const data = {
+      s: ev.serverCode,
+      nama: ev.hostname || ev.serverName || ev.serverCode,
+      p: Number.isFinite(pNow) ? intFmt(pNow) : "",
+      from: Number.isFinite(beforeNumber) ? intFmt(beforeNumber) : "",
+      d: diff !== null ? intFmt(diff) : "",
+      jamWib: jamWibText(ev.t),
+      jam: gameJam,
+      langit,
+      durasi: meta.durasi || "",
+      ukuran: Number.isFinite(pNow) && pNow > 0 && Sky && typeof Sky.ukuran === "function" ? Sky.ukuran(pNow) || "" : "",
+      other: meta.other || "",
+      rank: meta.rank !== undefined && meta.rank !== null ? String(meta.rank) : "",
+      dari: meta.dari || "",
+      ke: meta.ke || "",
+      id: meta.id !== undefined && meta.id !== null ? String(meta.id) : point && point.weather ? String(point.weather).trim() : "",
+    };
+    const facts = {
+      type: ev.type,
+      waktu: slotWib || undefined,
+      p: Number.isFinite(pNow) ? pNow : undefined,
+      keringLama: Boolean(meta.keringLama),
+    };
+    let lede = null;
+    let konteks = null;
+    let note = null;
+    if (Story) {
+      if (typeof Story.renderLede === "function") lede = Story.renderLede(facts, data, seed);
+      if (typeof Story.renderNote === "function") note = Story.renderNote(facts, data, seed);
+      const stats = seriesStats(series);
+      if (stats.avg !== null && stats.avg >= 5 && stats.span >= 6 * 3600 && Number.isFinite(pNow)) {
+        const vs = ((pNow - stats.avg) / stats.avg) * 100;
+        const rataText = formatRata(stats.avg);
+        if (rataText && Number.isFinite(vs) && typeof Story.renderKonteks === "function") {
+          konteks = Story.renderKonteks({ vs }, { rata: rataText }, seed);
+        }
+      }
+    }
+    ev.lede = meta.lede || lede || null;
+    ev.konteks = meta.konteks || konteks || null;
+    ev.note = meta.note || note || null;
+    ev.meta = { ...meta };
+    ev.id = makeId(eventSeed(ev));
     ev.score = computeImportance(ev);
     return ev;
   }
@@ -284,7 +447,8 @@
     }
     const magnitude = 1 + Math.min(4, pct / 25) + Math.min(2, Math.abs((Number.isFinite(after) ? after : 0) - (Number.isFinite(before) ? before : 0)) / 80);
     const size = 1 + Math.log10(Math.max(1, Number(ev.size) || 1)) * 1.8;
-    const importance = levelWeight * magnitude * size;
+    const weight = TYPE_WEIGHT[ev.type] !== undefined ? TYPE_WEIGHT[ev.type] : 1;
+    const importance = levelWeight * magnitude * size * weight;
     return Math.round(importance * 100) / 100;
   }
 
@@ -340,85 +504,166 @@
 
     // 2) Cuaca + jam kota dari deret 24 jam.
     seriesById.forEach((series, serverId) => {
-      const server = serverMap.get(serverId) || {};
+      const server = serverMap.get(serverId) || { id: serverId };
+      const code = shortServerCode(server, serverId);
       const weatherByDay = new Map();
-      let currentWeather = null;
-      let lastWeather = null;
-      let hadDrySample = false;
+      const clockCandidates = [];
       let clockDay = "";
+      let prevWeather = null;
       let prevWorld = null;
+      let drySince = null;
+      let stormStart = null;
+      let rareStart = null;
+      let rawClockJumps = 0;
+
       series.forEach((point) => {
-        const day = wibParts(point.t).dayKey;
-        const wx = point.weather === null || point.weather === undefined ? "" : String(point.weather).trim();
-        if (wx !== "") {
-          if (skyCategory(wx) === "badai") {
-            if (!weatherByDay.has(day)) weatherByDay.set(day, {});
-            const slot = weatherByDay.get(day);
-            if (currentWeather !== "rain" && hadDrySample && point.value >= 10) {
-              slot.firstRain = slot.firstRain || point;
+        const wxRaw = point.weather === null || point.weather === undefined ? "" : String(point.weather).trim();
+        const gapFromPrev = prevWeather ? point.t - prevWeather.t : null;
+
+        // Data bolong > 60 menit: bukan perbandingan, mulai catatan baru.
+        if (gapFromPrev !== null && gapFromPrev > 3600) {
+          drySince = null;
+          stormStart = null;
+          rareStart = null;
+        }
+
+        if (wxRaw !== "") {
+          const info = skyInfo(wxRaw);
+          const cat = info ? info.kategori : null;
+          const wxKey = info && info.id !== null && info.id !== undefined ? String(info.id) : wxRaw;
+          const normalCat = cat === "cerah" || cat === "berasap" || cat === "mendung" || cat === "panas";
+          const rareCat = cat === "pasir" || cat === "kabut" || cat === "luar" || cat === "kiamat";
+          const oddCat = cat === "interior" || cat === "luar";
+
+          if (prevWeather && gapFromPrev !== null && gapFromPrev > 0 && gapFromPrev <= 3600 && prevWeather.wxKey !== wxKey) {
+            const prevCat = prevWeather.cat;
+            const prevRare = prevCat === "pasir" || prevCat === "kabut" || prevCat === "luar" || prevCat === "kiamat";
+            const prevOdd = prevCat === "interior" || prevCat === "luar";
+            const day = wibParts(point.t).dayKey;
+            const addCandidate = (type, extra) => {
+              if (!(Number(point.value) >= 5)) return;
+              if (!weatherByDay.has(day)) weatherByDay.set(day, []);
+              weatherByDay.get(day).push({ type, point, meta: { ...extra } });
+            };
+            if (cat === "kiamat" && prevCat !== "kiamat") addCandidate("doom_start", { kat: cat });
+            if (cat === "pasir" && prevCat !== "pasir") addCandidate("sand_start", { kat: cat });
+            if (cat === "badai" && prevCat !== "badai") {
+              const dryDuration = drySince !== null ? point.t - drySince : null;
+              const keringLama = dryDuration !== null && dryDuration >= 12 * 3600;
+              addCandidate("storm_start", {
+                kat: cat,
+                keringLama,
+                durasi: keringLama ? formatDuration(dryDuration) : "",
+              });
             }
-            currentWeather = "rain";
+            if (cat !== "badai" && prevCat === "badai") {
+              const dur = stormStart !== null ? point.t - stormStart : null;
+              addCandidate("storm_end", { kat: cat, durasi: dur !== null ? formatDuration(dur) : "" });
+            }
+            if (cat === "kabut" && prevCat !== "kabut") addCandidate("fog_start", { kat: cat });
+            if (oddCat && !prevOdd) addCandidate("odd_start", { kat: cat });
+            if (normalCat && prevRare) {
+              const dur = rareStart !== null ? point.t - rareStart : null;
+              addCandidate("sky_back", { kat: cat, durasi: dur !== null ? formatDuration(dur) : "" });
+            }
+          }
+
+          // Perbarui jejak kering/badai/langka.
+          if (cat === "badai") {
+            if (stormStart === null) stormStart = point.t;
+            drySince = null;
+          } else if (prevWeather && prevWeather.cat === "badai") {
+            stormStart = null;
+            drySince = normalCat ? point.t : null;
           } else {
-            if (currentWeather !== "dry" && currentWeather !== null) hadDrySample = true;
-            if (currentWeather === null) hadDrySample = true;
-            currentWeather = "dry";
+            stormStart = null;
+            if (normalCat) {
+              if (drySince === null) drySince = point.t;
+            } else {
+              drySince = null;
+            }
           }
-          if (isRareSky(wx) && point.value >= 10 && lastWeather !== wx) {
-            if (!weatherByDay.has(day)) weatherByDay.set(day, {});
-            const slot = weatherByDay.get(day);
-            if (!slot.rare) slot.rare = { ...point, wx };
+          const isRareNow = rareCat || cat === "interior";
+          if (isRareNow) {
+            if (rareStart === null) rareStart = point.t;
+          } else {
+            rareStart = null;
           }
-          lastWeather = wx;
+          prevWeather = { t: point.t, wxKey, cat };
         }
 
         const worldHour = parseWorldtimeHour(point.worldtime);
         if (worldHour !== null) {
-          if (prevWorld !== null && point.value >= 10) {
+          if (prevWorld && point.t - prevWorld.t > 0 && point.t - prevWorld.t <= 3600) {
             const jump = circularHourDiff(worldHour, prevWorld.hour);
-            const wDay = wibParts(point.t).dayKey;
-            if (jump >= 4 && clockDay !== wDay) {
-              clockDay = wDay;
-              push({
-                type: "clock_change",
-                serverId,
-                t: point.t,
-                text: `Jam kota ${server.hostname || serverId} lompat dari ${prevWorld.label} ke ${point.worldtime}`,
-                level: "UPDATE",
-                before: prevWorld.value,
-                after: point.value,
-              });
+            if (jump >= 4) {
+              rawClockJumps += 1;
+              if (point.value >= 10) {
+                const wDay = wibParts(point.t).dayKey;
+                if (clockDay !== wDay) {
+                  clockDay = wDay;
+                  clockCandidates.push({ point, prevWorld });
+                }
+              }
             }
           }
-          prevWorld = { hour: worldHour, label: point.worldtime || `${worldHour}:00`, value: point.value };
+          prevWorld = {
+            hour: worldHour,
+            t: point.t,
+            label: gameHourLabel(point) || `${String(worldHour).padStart(2, "0")}.00`,
+            value: point.value,
+          };
         }
       });
 
-      // Anti-spam: maksimal 1 berita cuaca per server per hari. Utamakan cuaca langka.
-      weatherByDay.forEach((slot, day) => {
-        const pick = slot.rare
-          ? {
-              type: "weather_rare",
-              point: slot.rare,
-              text: `Cuaca langka (ID ${slot.rare.wx}) terekam di ${server.hostname || serverId}`,
-            }
-          : slot.firstRain
-            ? {
-                type: "weather_first_rain",
-                point: slot.firstRain,
-                text: `Akhirnya hujan juga di ${server.hostname || serverId}`,
-              }
-            : null;
-        if (!pick) return;
-        const near = valueAround(series, pick.point.t);
-        push({
-          type: pick.type,
-          serverId,
-          t: pick.point.t,
-          text: pick.text,
-          level: "UPDATE",
-          before: near.before,
-          after: near.after,
+      // Server yang jamnya lompat >= 3 kali dalam 24 jam: jamnya memang jalan cepat, bukan berita.
+      if (rawClockJumps < 3) {
+        clockCandidates.forEach(({ point, prevWorld }) => {
+          const dari = prevWorld.label;
+          const ke = gameHourLabel(point) || `${String(parseWorldtimeHour(point.worldtime)).padStart(2, "0")}.00`;
+          push({
+            type: "clock_change",
+            serverId,
+            t: point.t,
+            text: `Jam kota ${code} lompat dari ${dari} ke ${ke}`,
+            level: "UPDATE",
+            meta: { dari, ke },
+            before: prevWorld.value,
+            after: point.value,
+          });
         });
+      }
+
+      // Anti-spam: maksimal 1 berita cuaca per server per hari, sesuai prioritas jenis.
+      weatherByDay.forEach((list) => {
+        if (!list.length) return;
+        list.sort((a, b) => {
+          const pa = WEATHER_PRIORITY.indexOf(a.type);
+          const pb = WEATHER_PRIORITY.indexOf(b.type);
+          return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || a.point.t - b.point.t;
+        });
+        const pick = list[0];
+        const info = skyInfo(pick.point.weather);
+        const langit = info ? info.nama : null;
+        if (!langit) return;
+        const meta = { ...pick.meta, langit, id: info.id !== null && info.id !== undefined ? info.id : null };
+        const seed = `${pick.type}|${serverId}|${pick.point.t}|${code}`;
+        let text = Story && typeof Story.renderNews === "function"
+          ? Story.renderNews(pick.type, { s: code, langit, id: meta.id !== null ? String(meta.id) : "" }, seed)
+          : null;
+        if (!text) {
+          const fallback = {
+            storm_start: `Badai datang ke ${code}`,
+            storm_end: `Badai di ${code} reda`,
+            sand_start: `Badai pasir menelan ${code}`,
+            fog_start: `Kabut turun di ${code}`,
+            odd_start: `Langit ganjil di ${code}`,
+            doom_start: `Kiamat kecil di ${code}`,
+            sky_back: `Langit ${code} normal lagi`,
+          };
+          text = fallback[pick.type] || `${code}: ${pick.type}`;
+        }
+        push({ type: pick.type, serverId, t: pick.point.t, text, level: null, meta });
       });
     });
 
@@ -548,20 +793,14 @@
   }
 
   function buildDetailText(ev) {
+    if (!ev) return "";
     const parts = [];
-    const first = String(ev.text || "").trim();
-    if (first) parts.push(/[.!?]$/.test(first) ? first : `${first}.`);
-    const before = Number(ev.before);
-    const after = Number(ev.after);
-    if (Number.isFinite(before) && Number.isFinite(after) && after !== before) {
-      const diff = after - before;
-      const sign = diff > 0 ? "+" : "";
-      parts.push(`Angka pemain bergerak dari ${intFmt(before)} ke ${intFmt(after)} (${sign}${intFmt(diff)}).`);
-    } else if (Number.isFinite(after)) {
-      parts.push(`Posisi terakhir tercatat ${intFmt(after)} pemain.`);
-    }
-    parts.push("Ini catatan dari data 24 jam terakhir, bukan vonis sebab-akibat.");
-    return parts.slice(0, 3).join(" ");
+    if (ev.text) parts.push(ensureSentence(ev.text));
+    if (ev.lede) parts.push(ensureSentence(ev.lede));
+    if (ev.konteks) parts.push(ensureSentence(ev.konteks));
+    if (ev.note) parts.push(ensureSentence(ev.note));
+    if (ev.hostname) parts.push(`Server: ${ev.hostname}.`);
+    return parts.join(" ");
   }
 
   function buildKoran(events, profile, nowSeconds) {
@@ -570,7 +809,13 @@
     const edition = `${wib.dayKey} · ${wib.hour < 12 ? "Pagi 07.00 WIB" : "Malam 21.00 WIB"}`;
     const sorted = (events || []).slice().sort((a, b) => (b.score || 0) - (a.score || 0) || b.t - a.t);
     const headline = sorted[0] || null;
-    const items = sorted.slice(1, 4);
+    const items = [];
+    const usedTypes = new Set(headline ? [headline.type] : []);
+    for (let i = 1; i < sorted.length && items.length < 3; i += 1) {
+      if (usedTypes.has(sorted[i].type)) continue;
+      usedTypes.add(sorted[i].type);
+      items.push(sorted[i]);
+    }
     const latest = profile && profile.latest ? profile.latest : null;
     let forecast = "Belum tersedia: data cuaca masih dikumpulin.";
     if (latest && latest.serverCount) {
@@ -699,7 +944,7 @@
     const query = String(state.query || "").trim().toLowerCase();
     if (query) {
       list = list.filter((ev) => {
-        const hay = `${ev.text || ""} ${ev.serverName || ""} ${ev.serverCode || ""} ${ev.type || ""}`.toLowerCase();
+        const hay = `${ev.text || ""} ${ev.lede || ""} ${ev.konteks || ""} ${ev.note || ""} ${ev.serverName || ""} ${ev.hostname || ""} ${ev.serverCode || ""} ${ev.type || ""}`.toLowerCase();
         return hay.includes(query);
       });
     }
@@ -750,6 +995,7 @@
           : "";
       html += `<button type="button" class="newsv2-item${isNew ? " is-new" : ""}${state.detailId === ev.id ? " is-active" : ""}" data-news-id="${esc(ev.id)}">
         <span class="newsv2-item-text">${isNew ? '<span class="newsv2-new">BARU</span> ' : ""}<b>${esc(ev.text)}</b>
+          ${ev.lede ? `<span class="newsv2-item-lede">${esc(ev.lede)}</span>` : ""}
           <span class="newsv2-item-meta"><span>${esc(categoryLabel(ev.category))}</span>${ev.serverName ? `<span>${esc(ev.serverCode || ev.serverName)}</span>` : "<span>ISSG</span>"}${delta}</span>
         </span>
         <span class="newsv2-item-time">${esc(wib.timeLabel)}</span>
@@ -875,13 +1121,17 @@
     const pinned = Boolean(ev.serverId && typeof window !== "undefined" && typeof window.isServerPinned === "function" && window.isServerPinned(ev.serverId));
     const server = findServerById(ev.serverId);
     const code = ev.serverCode || (server && server.code) || "";
+    const hostname = ev.hostname || ev.serverName || (server && server.hostname) || "";
     panel.innerHTML = `
       <div class="newsv2-detail-head">
         <span class="panel-label">${esc(categoryLabel(ev.category))} · ${esc(wibParts(ev.t).timeLabel)}</span>
         <button type="button" class="action-button" data-news-close aria-label="Tutup detail">Tutup</button>
       </div>
       <h3>${esc(ev.text)}</h3>
-      <p>${esc(buildDetailText(ev))}</p>
+      ${ev.lede ? `<p class="newsv2-detail-lede">${esc(ev.lede)}</p>` : ""}
+      ${ev.konteks ? `<p class="newsv2-detail-konteks">${esc(ev.konteks)}</p>` : ""}
+      ${ev.note ? `<p class="newsv2-detail-note">${esc(ev.note)}</p>` : ""}
+      ${hostname ? `<p class="newsv2-detail-host">${esc(code ? `${code} · ` : "")}${esc(hostname)}</p>` : ""}
       <div class="newsv2-detail-nums"><span>${esc(before)}</span><b>→</b><span>${esc(after)}</span>
         <span class="meta-note">${ev.serverName ? `${esc(code || "")} ${esc(ev.serverName)}` : "ISSG"}</span></div>
       <canvas id="newsv2MiniChart" width="600" height="220" aria-label="Grafik mini dua jam sebelum dan sesudah momen"></canvas>
@@ -999,10 +1249,16 @@
   function renderTopNews() {
     const body = byId("issgTopNewsBody");
     if (!body) return;
-    const top = state.events
+    const sorted = state.events
       .slice()
-      .sort((a, b) => (b.score || 0) - (a.score || 0) || b.t - a.t)
-      .slice(0, 3);
+      .sort((a, b) => (b.score || 0) - (a.score || 0) || b.t - a.t);
+    const top = [];
+    const usedTypes = new Set();
+    for (let i = 0; i < sorted.length && top.length < 3; i += 1) {
+      if (usedTypes.has(sorted[i].type)) continue;
+      usedTypes.add(sorted[i].type);
+      top.push(sorted[i]);
+    }
     if (!top.length) {
       body.innerHTML = '<p class="world-empty">Belum ada berita 24 jam yang menonjol.</p>';
       return;
@@ -1011,7 +1267,7 @@
       .map(
         (ev, index) => `<button type="button" class="topnews-item" data-topnews-id="${esc(ev.id)}">
           <span class="topnews-rank">#${index + 1}</span>
-          <span class="topnews-text"><b>${esc(ev.text)}</b></span>
+          <span class="topnews-text"><b>${esc(ev.text)}</b>${ev.lede ? `<span class="topnews-lede">${esc(ev.lede)}</span>` : ""}</span>
           <span class="topnews-meta">${esc(categoryLabel(ev.category))} · ${esc(wibParts(ev.t).timeLabel)}</span>
         </button>`
       )
@@ -1222,7 +1478,7 @@
         } else if (kind === "duel") {
           duelWith(ev);
         } else if (kind === "copy") {
-          const line = `${ev.text} — ${buildDetailText(ev)} ${location.origin}/#n=${ev.id}`;
+          const line = `${buildDetailText(ev)} ${location.origin}/#n=${ev.id}`;
           copyText(line);
           action.textContent = "Tersalin ✓";
           setTimeout(() => {
